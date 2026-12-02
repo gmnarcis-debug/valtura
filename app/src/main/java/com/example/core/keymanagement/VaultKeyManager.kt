@@ -294,7 +294,9 @@ class VaultKeyManager(
      */
     fun createRecoveryKeyChallenge(formattedRecoveryKey: String): RecoveryKeyChallenge {
         val segments = extractRecoverySegments(formattedRecoveryKey)
-        require(segments.size == 14) { "Invalid formatted recovery key segment count" }
+        require(segments.size == VaultRecoveryKeyManager.EXPECTED_SEGMENT_COUNT) {
+            "Invalid formatted recovery key segment count"
+        }
         val pool = (0 until segments.size).toMutableList()
         val randomBytes = ByteArrayUtils.generateRandomBytes(2)
         val firstPos = (randomBytes[0].toInt() and 0xFF) % pool.size
@@ -314,13 +316,21 @@ class VaultKeyManager(
         userAnswers: Map<Int, String>
     ): SecurityResult<Unit> {
         val segments = extractRecoverySegments(provisioned.displayRecoveryKey)
-        if (segments.size != 14) {
+        if (segments.size != VaultRecoveryKeyManager.EXPECTED_SEGMENT_COUNT) {
             return SecurityResult.Error(SecurityError.InvalidRecoveryKey)
         }
-        for (idx in challenge.segmentIndicesZeroBased) {
-            val expected = segments.getOrNull(idx) ?: return SecurityResult.Error(SecurityError.InvalidRecoveryKey)
-            val actual = userAnswers[idx]?.trim()?.uppercase().orEmpty()
-            if (!ByteArrayUtils.constantTimeEquals(
+        val requiredIndices = challenge.segmentIndicesZeroBased
+        if (requiredIndices.size != 2 ||
+            requiredIndices.distinct().size != 2 ||
+            requiredIndices.any { it !in segments.indices }
+        ) {
+            return SecurityResult.Error(SecurityError.InvalidRecoveryKey)
+        }
+        for (idx in requiredIndices) {
+            val expected = segments[idx]
+            val actual = VaultRecoveryKeyManager.normalizeSegmentInput(userAnswers[idx].orEmpty())
+            if (actual.length != VaultRecoveryKeyManager.EXPECTED_SEGMENT_LENGTH ||
+                !ByteArrayUtils.constantTimeEquals(
                     expected.toByteArray(StandardCharsets.US_ASCII),
                     actual.toByteArray(StandardCharsets.US_ASCII)
                 )
@@ -346,10 +356,8 @@ class VaultKeyManager(
         }
     }
 
-    private fun extractRecoverySegments(formattedRecoveryKey: String): List<String> {
-        val parts = formattedRecoveryKey.trim().uppercase().split("-")
-        return if (parts.isNotEmpty() && parts[0] == "VLT1") parts.drop(1) else emptyList()
-    }
+    private fun extractRecoverySegments(formattedRecoveryKey: String): List<String> =
+        VaultRecoveryKeyManager.extractSegments(formattedRecoveryKey)
 
     private fun passwordWrapAad(vaultId: String): ByteArray =
         "vaultora:v1:mk-wrap:password:$vaultId".toByteArray(StandardCharsets.UTF_8)

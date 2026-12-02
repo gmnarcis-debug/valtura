@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -57,10 +58,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.common.PersianFormatter
+import com.example.core.keymanagement.VaultRecoveryKeyManager
 import com.example.feature.common.PasswordStrengthIndicator
 import com.example.feature.common.SecurePasswordTextField
 import com.example.feature.common.VaultFeedbackBanner
@@ -352,6 +357,70 @@ private fun ShowRecoveryKeyStepContent(
                 }
             }
 
+            val segments = remember(recoveryKey) {
+                VaultRecoveryKeyManager.extractSegments(recoveryKey)
+            }
+            if (segments.isNotEmpty()) {
+                Text(
+                    text = PersianFormatter.toPersianDigits(
+                        "شماره بخش‌ها (۱ تا ${segments.size}) — پیشوند VLT1 جزو بخش‌ها نیست:"
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    segments.chunked(2).forEachIndexed { rowIndex, pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pair.forEachIndexed { colIndex, segmentText ->
+                                val zeroBasedIdx = rowIndex * 2 + colIndex
+                                val humanIndex = PersianFormatter.toPersianDigits(zeroBasedIdx + 1)
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("setup_recovery_segment_${zeroBasedIdx + 1}"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.background,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "بخش $humanIndex",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        CompositionLocalProvider(
+                                            LocalLayoutDirection provides LayoutDirection.Ltr
+                                        ) {
+                                            Text(
+                                                text = segmentText,
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
             OutlinedButton(
                 onClick = {
                     val clipboard =
@@ -422,33 +491,51 @@ private fun ConfirmRecoveryKeyStepContent(
             }
 
             Text(
-                text = "برای اطمینان از اینکه کلید بازیابی را درست یادداشت کرده‌اید، دو بخش مشخص‌شده زیر را (بدون خط تیره، پس از VLT1) وارد کنید:",
+                text = "برای اطمینان از اینکه کلید بازیابی را درست یادداشت کرده‌اید، دو بخش مشخص‌شده زیر را (از بخش‌های شماره‌گذاری‌شده ۱ تا ۱۴، بدون VLT1) وارد کنید:",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             challengeIndices.forEach { idx ->
                 val humanNumber = PersianFormatter.toPersianDigits(idx + 1)
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    OutlinedTextField(
-                        value = answers[idx].orEmpty(),
-                        onValueChange = { input -> answers[idx] = input.uppercase().take(4) },
-                        label = { Text("بخش شماره $humanNumber (۴ کاراکتر)") },
-                        singleLine = true,
-                        enabled = !isProcessing,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("confirm_segment_input_$idx")
-                    )
-                }
+                OutlinedTextField(
+                    value = answers[idx].orEmpty(),
+                    onValueChange = { input ->
+                        answers[idx] = VaultRecoveryKeyManager.normalizeSegmentInput(input)
+                            .take(VaultRecoveryKeyManager.EXPECTED_SEGMENT_LENGTH)
+                    },
+                    label = { Text("بخش شماره $humanNumber از ۱۴ (۴ کاراکتر)") },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        textDirection = TextDirection.Ltr
+                    ),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Ascii,
+                        capitalization = KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false
+                    ),
+                    singleLine = true,
+                    enabled = !isProcessing,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("confirm_segment_input_$idx")
+                )
             }
 
             val allFilled = challengeIndices.isNotEmpty() &&
-                challengeIndices.all { (answers[it]?.trim()?.length ?: 0) == 4 }
+                challengeIndices.all {
+                    VaultRecoveryKeyManager.normalizeSegmentInput(answers[it].orEmpty()).length ==
+                        VaultRecoveryKeyManager.EXPECTED_SEGMENT_LENGTH
+                }
 
             Button(
-                onClick = { onConfirm(answers.toMap()) },
+                onClick = {
+                    val normalizedAnswers = answers.mapValues { (_, v) ->
+                        VaultRecoveryKeyManager.normalizeSegmentInput(v)
+                    }
+                    onConfirm(normalizedAnswers)
+                },
                 enabled = !isProcessing && allFilled,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier

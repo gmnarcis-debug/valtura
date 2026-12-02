@@ -6,6 +6,7 @@ import com.example.core.common.SecurityResult
 import com.example.core.crypto.VaultCryptoEngine
 import com.example.core.crypto.VaultHkdf
 import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * Manages high-entropy, password-independent Recovery Keys.
@@ -55,11 +56,13 @@ class VaultRecoveryKeyManager(
     }
 
     fun parseAndValidate(formattedKey: String): SecurityResult<ByteArray> {
-        val normalized = formattedKey.trim().uppercase()
-        if (!normalized.startsWith("$PREFIX_V1-")) {
+        val compactUpper = toAsciiDigits(formattedKey)
+            .replace(WHITESPACE_REGEX, "")
+            .uppercase(Locale.US)
+        if (!compactUpper.startsWith("$PREFIX_V1-")) {
             return SecurityResult.Error(SecurityError.InvalidRecoveryKey)
         }
-        val body = normalized.removePrefix("$PREFIX_V1-").replace("-", "").replace(" ", "")
+        val body = compactUpper.removePrefix("$PREFIX_V1-").replace("-", "")
         if (body.length != EXPECTED_BASE32_LENGTH) {
             return SecurityResult.Error(SecurityError.InvalidRecoveryKey)
         }
@@ -166,5 +169,37 @@ class VaultRecoveryKeyManager(
         private const val CHECKSUM_BYTES = 2
         private const val PAYLOAD_TOTAL_BYTES = 1 + RECOVERY_KEY_BYTES + CHECKSUM_BYTES // 35 bytes
         private const val EXPECTED_BASE32_LENGTH = 56 // 35 * 8 / 5 = 56
+        const val EXPECTED_SEGMENT_COUNT = 14
+        const val EXPECTED_SEGMENT_LENGTH = 4
+
+        private val WHITESPACE_REGEX = Regex("[\\s\\u200B-\\u200F\\uFEFF]+")
+
+        fun normalizeSegmentInput(raw: String): String {
+            return toAsciiDigits(raw)
+                .replace(WHITESPACE_REGEX, "")
+                .replace("-", "")
+                .uppercase(Locale.US)
+        }
+
+        fun extractSegments(formattedRecoveryKey: String): List<String> {
+            val parts = toAsciiDigits(formattedRecoveryKey)
+                .replace(WHITESPACE_REGEX, "")
+                .uppercase(Locale.US)
+                .split("-")
+                .filter { it.isNotEmpty() }
+            return if (parts.isNotEmpty() && parts[0] == PREFIX_V1) parts.drop(1) else emptyList()
+        }
+
+        private fun toAsciiDigits(input: String): String {
+            val sb = StringBuilder(input.length)
+            for (ch in input) {
+                when (ch) {
+                    in '۰'..'۹' -> sb.append(('0'.code + (ch - '۰')).toChar())
+                    in '٠'..'٩' -> sb.append(('0'.code + (ch - '٠')).toChar())
+                    else -> sb.append(ch)
+                }
+            }
+            return sb.toString()
+        }
     }
 }
