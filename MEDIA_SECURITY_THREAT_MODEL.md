@@ -1,0 +1,21 @@
+# Vaultora — Media & Document Threat Model (Phase 03-B)
+
+**Product:** Vaultora (والتورا)  
+**Application ID:** `red.line.vaultora`  
+**Scope:** Threat Analysis & Mitigations for Secure Gallery, Chunked Video Streaming, Document Previews, SAF Import/Export, and Restricted `FileProvider` Sharing
+
+---
+
+## 1. Threat Matrix & Implemented Controls
+
+| Threat Vector | Mitigation Implemented | Residual Risk / Boundary |
+| --- | --- | --- |
+| **Plaintext Thumbnail Leakage** | Thumbnails are compressed to WebP in memory and immediately encrypted with `ITEM_CONTENT` HKDF subkey + AES-256-GCM + `AAD` into `vault_items.encrypted_content_blob`. `VaultThumbnailMemoryCache` lives strictly in volatile RAM (`8 MiB` LRU), keyed by `sessionGeneration`, wiped on eviction/lock/`PanicLock`. | Standard JVM/Android RAM retention until GC; mitigated via explicit `ByteArrayUtils.wipe`. |
+| **Plaintext Cache / MediaStore / Gallery Indexing** | Internal `filesDir/vaultora_blobs/` creates `.nomedia` and stores opaque `blob_<uuid>.vltr` files. Images/Videos/Documents are never saved to MediaStore or shared external storage. SAF Export streams directly to destination `Uri` without touching `cacheDir`. | Temporary `vault_pdf_ephemeral/` unlinks file immediately while FD is open (`PdfRenderer`); `vault_share_ephemeral/` exists only for explicit Share during 60s TTL. |
+| **Recent Apps / Screenshot Capture** | `MainActivity.kt` enforces `WindowManager.LayoutParams.FLAG_SECURE` unconditionally in release builds (`!BuildConfig.DEBUG`) and on all physical devices; it is omitted only in `debug` emulator environments (`BuildConfig.DEBUG && isEmulatorEnvironment()`) so remote streaming emulator previews can capture frames without blacking out the window. | OEM/rooted hardware capture outside OS `FLAG_SECURE` enforcement is outside app control; debug emulator sessions intentionally trade capture blocking for preview visibility. |
+| **Full-Video RAM Exhaustion / Plaintext Video Cache** | `VaultChunkedMediaReader` + `VaultEncryptedVideoDataSource` decrypts exactly 1 chunk (~64 KiB) at a time with O(1) `RandomAccessFile.seek` and verifies AES-GCM tags per chunk. | Seek smoothness on non-faststart MP4 containers depends on container `moov` atom placement. |
+| **Mid-Operation Lock, Panic Lock, or Import/Export Cancel** | `VaultSessionManager.withMasterKey` links caller `Job` and session `SupervisorJob`. Lock or Panic Lock cancels streaming coroutines, deletes `.tmp` / partial `.vltr`, revokes `VaultMediaReadLease`, zeroes chunk buffers/keys, closes `PdfPreviewSession`, clears `VaultThumbnailMemoryCache`, and wipes share cache. | OS `SIGKILL`/Force Stop prevents `finally` blocks during execution; mitigated via `VaultServiceLocator.cleanupTransientArtifactsOnStartup` in `VaultoraApplication.onCreate()`. |
+| **Blob Truncation, Chunk Reordering, Deletion, or Bit-Flip** | `VaultChunkedMediaReader` enforces header magic/version/`fileId`, exact encrypted file length (`32 + totalPlaintextBytes + totalChunks * 32`), chunk-index/isFinal `AAD` on every chunk, and full SHA-256 verification on stream read & `verifyItemIntegrity`. | Requires `AES-256-GCM` integrity assumption (`128-bit` auth tag). |
+| **Raw SQLite Forensics** | Item titles, descriptions, original filenames, dimensions, durations, page counts, and folders are AES-256-GCM encrypted in `encrypted_metadata_blob` / `encrypted_folder_blob`. | Row counts, `item_type` integer, blob sizes, and unencrypted `created_at_ms`/`updated_at_ms` timestamps remain visible in SQLite metadata columns (unchanged from Phase 03-A schema). |
+| **External App Exposure via Share** | Explicit `SecureShareWarningDialog` alerts user before decryption; `FileProvider` (`exported="false"`) restricts paths strictly to `cacheDir/vault_share_ephemeral/` with 60s monotonic TTL, `revokeUriPermission`, foreground cleanup, and manual wipe banner. | Once an external target app copies bytes via the `content://` URI during the active share window, Vaultora cannot delete data inside the external app's private storage. |
+| **Logcat / Backup / Network Exfiltration** | Zero `Log.*` / `println` calls in production code (`app/src/main/java`), `android:allowBackup="false"`, `INTERNET` permission explicitly removed (`tools:node="remove"`), zero storage permissions requested. | None within app boundary. |

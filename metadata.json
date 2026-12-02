@@ -1,0 +1,6 @@
+{
+  "name": "Vaultora",
+  "description": "گاوصندوق دیجیتال کاملاً آفلاین برای نگهداری امن اطلاعات خصوصی با رمزنگاری AES-256-GCM و Argon2id",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

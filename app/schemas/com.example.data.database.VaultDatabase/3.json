@@ -1,0 +1,383 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "df85b52f2c3ae5f3049053550671d89a",
+    "entities": [
+      {
+        "tableName": "vault_config",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `vault_id` TEXT NOT NULL, `format_version` INTEGER NOT NULL, `argon2_param_version` INTEGER NOT NULL, `argon2_memory_kib` INTEGER NOT NULL, `argon2_iterations` INTEGER NOT NULL, `argon2_parallelism` INTEGER NOT NULL, `password_salt` BLOB NOT NULL, `password_wrapped_mk` BLOB NOT NULL, `recovery_salt` BLOB NOT NULL, `recovery_wrapped_mk` BLOB NOT NULL, `biometric_enabled` INTEGER NOT NULL, `biometric_iv` BLOB, `biometric_wrapped_mk` BLOB, `biometric_invalidated` INTEGER NOT NULL, `setup_completed` INTEGER NOT NULL DEFAULT 1, `password_norm_version` INTEGER NOT NULL DEFAULT 1, `auto_lock_timeout_ms` INTEGER NOT NULL DEFAULT 0, `recovery_pending_rotation` INTEGER NOT NULL DEFAULT 0, `created_at_ms` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vaultId",
+            "columnName": "vault_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "formatVersion",
+            "columnName": "format_version",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "argon2ParamVersion",
+            "columnName": "argon2_param_version",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "argon2MemoryKiB",
+            "columnName": "argon2_memory_kib",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "argon2Iterations",
+            "columnName": "argon2_iterations",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "argon2Parallelism",
+            "columnName": "argon2_parallelism",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "passwordSalt",
+            "columnName": "password_salt",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "passwordWrappedMasterKey",
+            "columnName": "password_wrapped_mk",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recoverySalt",
+            "columnName": "recovery_salt",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recoveryWrappedMasterKey",
+            "columnName": "recovery_wrapped_mk",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "biometricEnabled",
+            "columnName": "biometric_enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "biometricIv",
+            "columnName": "biometric_iv",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "biometricWrappedMasterKey",
+            "columnName": "biometric_wrapped_mk",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "biometricInvalidated",
+            "columnName": "biometric_invalidated",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "setupCompleted",
+            "columnName": "setup_completed",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "passwordNormVersion",
+            "columnName": "password_norm_version",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "autoLockTimeoutMs",
+            "columnName": "auto_lock_timeout_ms",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "recoveryPendingRotation",
+            "columnName": "recovery_pending_rotation",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "createdAtEpochMs",
+            "columnName": "created_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtEpochMs",
+            "columnName": "updated_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "vault_items",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`item_id` TEXT NOT NULL, `vault_id` TEXT NOT NULL, `item_type` INTEGER NOT NULL, `format_version` INTEGER NOT NULL, `encrypted_metadata_blob` BLOB NOT NULL, `created_at_ms` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL, `folder_id` TEXT, `storage_mode` INTEGER NOT NULL DEFAULT 0, `crypto_version` INTEGER NOT NULL DEFAULT 1, `encrypted_content_blob` BLOB, `encrypted_manifest_blob` BLOB, `is_deleted` INTEGER NOT NULL DEFAULT 0, `deleted_at_ms` INTEGER, PRIMARY KEY(`item_id`))",
+        "fields": [
+          {
+            "fieldPath": "itemId",
+            "columnName": "item_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vaultId",
+            "columnName": "vault_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "itemType",
+            "columnName": "item_type",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "formatVersion",
+            "columnName": "format_version",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "encryptedMetadataBlob",
+            "columnName": "encrypted_metadata_blob",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtEpochMs",
+            "columnName": "created_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtEpochMs",
+            "columnName": "updated_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "folderId",
+            "columnName": "folder_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "storageMode",
+            "columnName": "storage_mode",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "cryptoVersion",
+            "columnName": "crypto_version",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "encryptedContentBlob",
+            "columnName": "encrypted_content_blob",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "encryptedManifestBlob",
+            "columnName": "encrypted_manifest_blob",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "isDeleted",
+            "columnName": "is_deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "deletedAtEpochMs",
+            "columnName": "deleted_at_ms",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "item_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_vault_items_vault_id",
+            "unique": false,
+            "columnNames": [
+              "vault_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_vault_items_vault_id` ON `${TABLE_NAME}` (`vault_id`)"
+          },
+          {
+            "name": "index_vault_items_item_type",
+            "unique": false,
+            "columnNames": [
+              "item_type"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_vault_items_item_type` ON `${TABLE_NAME}` (`item_type`)"
+          },
+          {
+            "name": "index_vault_items_folder_id",
+            "unique": false,
+            "columnNames": [
+              "folder_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_vault_items_folder_id` ON `${TABLE_NAME}` (`folder_id`)"
+          },
+          {
+            "name": "index_vault_items_is_deleted",
+            "unique": false,
+            "columnNames": [
+              "is_deleted"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_vault_items_is_deleted` ON `${TABLE_NAME}` (`is_deleted`)"
+          }
+        ]
+      },
+      {
+        "tableName": "vault_folders",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`folder_id` TEXT NOT NULL, `vault_id` TEXT NOT NULL, `parent_folder_id` TEXT, `format_version` INTEGER NOT NULL DEFAULT 1, `crypto_version` INTEGER NOT NULL DEFAULT 1, `encrypted_metadata_blob` BLOB NOT NULL, `created_at_ms` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL, `is_deleted` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`folder_id`))",
+        "fields": [
+          {
+            "fieldPath": "folderId",
+            "columnName": "folder_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vaultId",
+            "columnName": "vault_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parentFolderId",
+            "columnName": "parent_folder_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "formatVersion",
+            "columnName": "format_version",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "cryptoVersion",
+            "columnName": "crypto_version",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "encryptedMetadataBlob",
+            "columnName": "encrypted_metadata_blob",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtEpochMs",
+            "columnName": "created_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtEpochMs",
+            "columnName": "updated_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isDeleted",
+            "columnName": "is_deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "folder_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_vault_folders_vault_id",
+            "unique": false,
+            "columnNames": [
+              "vault_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_vault_folders_vault_id` ON `${TABLE_NAME}` (`vault_id`)"
+          },
+          {
+            "name": "index_vault_folders_parent_folder_id",
+            "unique": false,
+            "columnNames": [
+              "parent_folder_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_vault_folders_parent_folder_id` ON `${TABLE_NAME}` (`parent_folder_id`)"
+          },
+          {
+            "name": "index_vault_folders_is_deleted",
+            "unique": false,
+            "columnNames": [
+              "is_deleted"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_vault_folders_is_deleted` ON `${TABLE_NAME}` (`is_deleted`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'df85b52f2c3ae5f3049053550671d89a')"
+    ]
+  }
+}
