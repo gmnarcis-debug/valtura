@@ -22,7 +22,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'   # ← در صورت نیاز با نسخهٔ پروژه هماهنگ کنید
+          gradle-version: '9.3.1'   # ← در صورت نیاز با نسخهٔ پروژه هماهنگ کنید
 
       - name: Build debug APK
         run: gradle assembleDebug
