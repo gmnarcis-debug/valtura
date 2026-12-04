@@ -205,6 +205,22 @@ class VaultEncryptedFileStore(
         return if (file.exists()) file.delete() else true
     }
 
+    fun listEncryptedBlobNames(): List<String> {
+        val dir = blobsDirectory()
+        return dir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".vltr") }
+            ?.map { it.name }
+            ?: emptyList()
+    }
+
+    fun calculateEncryptedStorageBytes(): Long {
+        val dir = blobsDirectory()
+        return dir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".vltr") }
+            ?.sumOf { it.length() }
+            ?: 0L
+    }
+
     fun openRandomAccessReader(
         manifest: VaultPayloadCodec.EncryptedFileManifestPayload,
         fileKey: ByteArray,

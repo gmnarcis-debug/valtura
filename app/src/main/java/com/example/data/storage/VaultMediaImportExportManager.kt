@@ -219,6 +219,18 @@ class VaultMediaImportExportManager(
                         }
                     }
                 }
+                VaultItemType.AUDIO -> {
+                    val audioInfo = extractAudioMetadataAndCover(uri)
+                    if (audioInfo != null) {
+                        thumbnailBytes = audioInfo.thumbnailBytes
+                        if (audioInfo.durationMs > 0L) {
+                            attrs[VaultMediaMetadataKeys.DURATION_MS] = audioInfo.durationMs.toString()
+                        }
+                        if (!audioInfo.artist.isNullOrBlank()) {
+                            attrs[VaultMediaMetadataKeys.AUDIO_ARTIST] = audioInfo.artist
+                        }
+                    }
+                }
                 VaultItemType.DOCUMENT -> {
                     if (classifyDocumentKind(inspected.mimeType, inspected.extension) == DocumentPreviewKind.PDF) {
                         val pdfInfo = extractPdfThumbnailAndPages(uri)
@@ -245,7 +257,7 @@ class VaultMediaImportExportManager(
                 .trim()
                 .ifEmpty { inspected.displayName }
 
-            storageRepository.createMediaFileItem(
+            val created = storageRepository.createMediaFileItem(
                 title = cleanTitle,
                 description = "",
                 originalFileName = inspected.displayName,
@@ -259,6 +271,12 @@ class VaultMediaImportExportManager(
                         ?: throw IOException("CANNOT_OPEN_SAF_STREAM")
                 }
             )
+            if (created is SecurityResult.Success && created.value.metadata.contentSizeBytes == 0L) {
+                storageRepository.deleteItem(created.value.itemId)
+                SecurityResult.Error(SecurityError.UnsupportedFileFormat)
+            } else {
+                created
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: SecurityException) {
@@ -466,15 +484,26 @@ class VaultMediaImportExportManager(
                 }
             }
             if (result is SecurityResult.Error) {
-                runCatching { DocumentsContract.deleteDocument(resolver, destinationUri) }
+                deletePartialExportTarget(destinationUri)
             }
             result
         } catch (e: CancellationException) {
-            runCatching { DocumentsContract.deleteDocument(resolver, destinationUri) }
+            deletePartialExportTarget(destinationUri)
             throw e
         } catch (e: Exception) {
-            runCatching { DocumentsContract.deleteDocument(resolver, destinationUri) }
+            deletePartialExportTarget(destinationUri)
             SecurityResult.Error(SecurityError.StorageError(e::class.java.simpleName))
+        }
+    }
+
+    private fun deletePartialExportTarget(destinationUri: Uri) {
+        val deletedDoc = runCatching {
+            DocumentsContract.deleteDocument(appContext.contentResolver, destinationUri)
+        }.getOrDefault(false)
+        if (!deletedDoc && destinationUri.scheme == "file") {
+            destinationUri.path?.let { path ->
+                runCatching { File(path).delete() }
+            }
         }
     }
 
@@ -565,6 +594,8 @@ class VaultMediaImportExportManager(
         fileStore.cleanupEphemeralShareCache()
     }
 
+    fun totalEncryptedBlobBytes(): Long = fileStore.calculateEncryptedStorageBytes()
+
     fun cleanupAllTransientCaches(includeShare: Boolean = true) {
         if (includeShare) {
             revokeAndCleanupShare()
@@ -579,7 +610,8 @@ class VaultMediaImportExportManager(
         val width: Int = 0,
         val height: Int = 0,
         val durationMs: Long = 0L,
-        val pageCount: Int = 0
+        val pageCount: Int = 0,
+        val artist: String? = null
     )
 
     private fun hasValidImageMagicHeader(header: ByteArray, len: Int): Boolean {
@@ -677,6 +709,41 @@ class VaultMediaImportExportManager(
         }
     }
 
+    private fun extractAudioMetadataAndCover(uri: Uri): ExtractedMediaThumb? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(appContext, uri)
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            val coverArt = retriever.embeddedPicture
+            val thumbBytes = coverArt?.let { raw ->
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    val sample = BitmapFactory.Options().apply {
+                        inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, THUMBNAIL_MAX_DIM_PX)
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    BitmapFactory.decodeByteArray(raw, 0, raw.size, sample)?.let { bmp ->
+                        compressBitmapThumbnail(bmp).also { bmp.recycle() }
+                    }
+                } else null
+            }
+            ExtractedMediaThumb(
+                thumbnailBytes = thumbBytes,
+                durationMs = durationMs,
+                artist = artist
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
     private fun extractPdfThumbnailAndPages(uri: Uri): ExtractedMediaThumb? {
         return runCatching {
             val pfd = appContext.contentResolver.openFileDescriptor(uri, "r") ?: return null
@@ -732,11 +799,15 @@ class VaultMediaImportExportManager(
             VaultItemType.VIDEO ->
                 doc.mimeType.startsWith("video/") ||
                     doc.extension in setOf("mp4", "m4v", "mkv", "webm", "3gp", "mov", "avi")
+            VaultItemType.AUDIO ->
+                doc.mimeType.startsWith("audio/") ||
+                    doc.extension in SUPPORTED_AUDIO_EXTENSIONS
             VaultItemType.DOCUMENT ->
                 doc.extension in SUPPORTED_DOC_EXTENSIONS ||
                     doc.mimeType in SUPPORTED_DOC_MIMES ||
                     doc.mimeType.startsWith("text/") ||
                     doc.mimeType == "application/pdf"
+            VaultItemType.GENERAL_FILE -> true
             else -> true
         }
     }
@@ -752,6 +823,7 @@ class VaultMediaImportExportManager(
         return when (item.itemType) {
             VaultItemType.IMAGE -> "jpg"
             VaultItemType.VIDEO -> "mp4"
+            VaultItemType.AUDIO -> "mp3"
             VaultItemType.DOCUMENT -> "pdf"
             else -> "bin"
         }
@@ -764,6 +836,9 @@ class VaultMediaImportExportManager(
         const val MAX_TEXT_PREVIEW_BYTES = 1024 * 1024
         const val SHARE_TTL_MS = 60_000L
 
+        private val SUPPORTED_AUDIO_EXTENSIONS = setOf(
+            "mp3", "m4a", "aac", "wav", "ogg", "flac", "opus", "amr", "wma", "mid"
+        )
         private val SUPPORTED_DOC_EXTENSIONS = setOf(
             "pdf", "txt", "csv", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "md", "json"
         )
@@ -808,9 +883,18 @@ class VaultMediaImportExportManager(
             "webm" -> "video/webm"
             "3gp" -> "video/3gpp"
             "mov" -> "video/quicktime"
+            "mp3" -> "audio/mpeg"
+            "m4a" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "wav" -> "audio/wav"
+            "ogg" -> "audio/ogg"
+            "flac" -> "audio/flac"
+            "opus" -> "audio/opus"
             "pdf" -> "application/pdf"
             "txt", "md", "log" -> "text/plain"
             "csv" -> "text/csv"
+            "json" -> "application/json"
+            "zip" -> "application/zip"
             "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"

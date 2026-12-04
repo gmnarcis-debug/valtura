@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -56,6 +57,18 @@ class VaultSessionManager(
 
     private val _sessionState = MutableStateFlow<SessionState>(SessionState.Locked)
     val sessionState: StateFlow<SessionState> = _sessionState.asStateFlow()
+    private val onLockCleaners = CopyOnWriteArrayList<() -> Unit>()
+
+    fun registerOnLockCleaner(cleaner: () -> Unit): () -> Unit {
+        onLockCleaners.add(cleaner)
+        return { onLockCleaners.remove(cleaner) }
+    }
+
+    private fun notifyLockCleaners() {
+        for (cleaner in onLockCleaners) {
+            runCatching { cleaner() }
+        }
+    }
 
     suspend fun openSession(
         vaultId: String,
@@ -107,6 +120,7 @@ class VaultSessionManager(
         } ?: return SecurityResult.Error(SecurityError.VaultLocked)
 
         if (captured === ExpiredSentinel) {
+            notifyLockCleaners()
             return SecurityResult.Error(SecurityError.SessionExpired)
         }
 
@@ -152,6 +166,7 @@ class VaultSessionManager(
         }
         if (expired) {
             activeSessionJob.getAndSet(null)?.cancel(CancellationException("SESSION_EXPIRED"))
+            notifyLockCleaners()
         }
         return !expired && isUnlocked()
     }
@@ -170,6 +185,7 @@ class VaultSessionManager(
         mutex.withLock {
             expireLockedInternal()
         }
+        notifyLockCleaners()
     }
 
     private fun expireLockedInternal() {

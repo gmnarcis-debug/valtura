@@ -1,5 +1,6 @@
 package com.example.feature.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.ZoomOutMap
+import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,9 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -60,6 +63,12 @@ import com.example.domain.model.ItemIntegrityReport
 import com.example.domain.model.VaultFolder
 import com.example.domain.model.VaultItemSummary
 import com.example.domain.model.VaultMediaMetadataKeys
+import com.example.feature.common.SecureDialogWindowFlagEffect
+import com.example.feature.common.VaultBadgePill
+import com.example.ui.theme.VaultSoftGray
+import com.example.ui.theme.VaultTextWhite
+import com.example.ui.theme.VaultTheme
+import kotlin.math.roundToInt
 
 @Composable
 fun SecureImageViewerDialog(
@@ -88,28 +97,32 @@ fun SecureImageViewerDialog(
         }
     }
 
+    val theaterBg = VaultTheme.extra.mediaTheaterBg
+    val theaterSurface = VaultTheme.extra.mediaTheaterSurface
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        SecureDialogWindowFlagEffect()
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF070A0F))
+                .background(theaterBg)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .testTag("dialog_secure_image_viewer"),
-            color = Color(0xFF070A0F)
+            color = theaterBg
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Top Bar
+                // Sleek Theater Top Bar
                 Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                    tonalElevation = 2.dp
+                    color = theaterSurface.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, VaultTextWhite.copy(alpha = 0.08f))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -119,12 +132,20 @@ fun SecureImageViewerDialog(
                                 .minimumInteractiveComponentSize()
                                 .testTag("image_viewer_close_button")
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = "بستن نمایشگر تصویر")
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "بستن نمایشگر تصویر",
+                                tint = VaultTextWhite
+                            )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = state.summary.metadata.title,
                                 style = MaterialTheme.typography.titleSmall,
+                                color = VaultTextWhite,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -136,11 +157,21 @@ fun SecureImageViewerDialog(
                                     "${PersianFormatter.formatByteSize(state.summary.metadata.contentSizeBytes)}$dimText"
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = VaultSoftGray,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+
+                        val zoomPercent = (scale * 100f).roundToInt()
+                        if (scale > 1.02f) {
+                            VaultBadgePill(
+                                text = PersianFormatter.toPersianDigits("${zoomPercent}%"),
+                                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                contentColor = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
                         IconButton(
                             onClick = {
                                 scale = 1f
@@ -150,7 +181,11 @@ fun SecureImageViewerDialog(
                                 .minimumInteractiveComponentSize()
                                 .testTag("image_viewer_reset_zoom_button")
                         ) {
-                            Icon(Icons.Filled.ZoomOutMap, contentDescription = "بازنشانی بزرگ‌نمایی")
+                            Icon(
+                                Icons.Filled.ZoomOutMap,
+                                contentDescription = "بازنشانی بزرگ‌نمایی",
+                                tint = if (scale > 1.02f) MaterialTheme.colorScheme.primary else VaultTextWhite
+                            )
                         }
                     }
                 }
@@ -192,13 +227,13 @@ fun SecureImageViewerDialog(
                         state.isLoading -> {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                                 Text(
                                     text = "در حال رمزگشایی ایمن در حافظه موقت...",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = VaultSoftGray
                                 )
                             }
                         }
@@ -220,30 +255,44 @@ fun SecureImageViewerDialog(
                             )
                         }
                         else -> {
-                            Text(
-                                text = "امکان رمزگشایی این تصویر وجود ندارد.",
-                                color = MaterialTheme.colorScheme.error
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.BrokenImage,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Text(
+                                    text = "امکان رمزگشایی این تصویر وجود ندارد.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }
 
-                // Bottom Details & Actions
+                // Bottom Details & Theater Action Console
                 Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+                    color = theaterSurface.copy(alpha = 0.96f),
+                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    border = BorderStroke(1.dp, VaultTextWhite.copy(alpha = 0.08f))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (state.summary.metadata.description.isNotBlank()) {
                             Text(
                                 text = state.summary.metadata.description,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = VaultSoftGray,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -251,62 +300,58 @@ fun SecureImageViewerDialog(
                         integrityReport?.let {
                             IntegrityStatusCard(report = it)
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = theaterBg.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, VaultTextWhite.copy(alpha = 0.07f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            IconButton(
-                                onClick = { showMetadataEditor = true },
-                                enabled = !isProcessing,
+                            Row(
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("image_viewer_edit_button")
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Filled.Edit, contentDescription = "ویرایش مشخصات")
-                            }
-                            IconButton(
-                                onClick = onVerifyIntegrity,
-                                enabled = !isProcessing,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("image_viewer_verify_button")
-                            ) {
-                                Icon(
-                                    Icons.Filled.VerifiedUser,
-                                    contentDescription = "بررسی اصالت",
-                                    tint = MaterialTheme.colorScheme.primary
+                                TheaterActionIcon(
+                                    icon = Icons.Filled.Edit,
+                                    contentDescription = "ویرایش مشخصات",
+                                    tint = VaultTextWhite,
+                                    enabled = !isProcessing,
+                                    testTag = "image_viewer_edit_button",
+                                    onClick = { showMetadataEditor = true }
                                 )
-                            }
-                            IconButton(
-                                onClick = { onRequestExport(state.summary) },
-                                enabled = !isProcessing,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("image_viewer_export_button")
-                            ) {
-                                Icon(Icons.Filled.Download, contentDescription = "خروجی امن")
-                            }
-                            IconButton(
-                                onClick = { onRequestShare(state.summary) },
-                                enabled = !isProcessing,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("image_viewer_share_button")
-                            ) {
-                                Icon(Icons.Filled.Share, contentDescription = "اشتراک‌گذاری موقت")
-                            }
-                            IconButton(
-                                onClick = { showDeleteConfirm = true },
-                                enabled = !isProcessing,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("image_viewer_delete_button")
-                            ) {
-                                Icon(
-                                    Icons.Filled.Delete,
+                                TheaterActionIcon(
+                                    icon = Icons.Filled.VerifiedUser,
+                                    contentDescription = "بررسی اصالت",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    enabled = !isProcessing,
+                                    testTag = "image_viewer_verify_button",
+                                    onClick = onVerifyIntegrity
+                                )
+                                TheaterActionIcon(
+                                    icon = Icons.Filled.Download,
+                                    contentDescription = "خروجی امن",
+                                    tint = VaultTextWhite,
+                                    enabled = !isProcessing,
+                                    testTag = "image_viewer_export_button",
+                                    onClick = { onRequestExport(state.summary) }
+                                )
+                                TheaterActionIcon(
+                                    icon = Icons.Filled.Share,
+                                    contentDescription = "اشتراک‌گذاری موقت",
+                                    tint = VaultTextWhite,
+                                    enabled = !isProcessing,
+                                    testTag = "image_viewer_share_button",
+                                    onClick = { onRequestShare(state.summary) }
+                                )
+                                TheaterActionIcon(
+                                    icon = Icons.Filled.Delete,
                                     contentDescription = "حذف تصویر",
-                                    tint = MaterialTheme.colorScheme.error
+                                    tint = MaterialTheme.colorScheme.error,
+                                    enabled = !isProcessing,
+                                    testTag = "image_viewer_delete_button",
+                                    onClick = { showDeleteConfirm = true }
                                 )
                             }
                         }
@@ -332,8 +377,16 @@ fun SecureImageViewerDialog(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("حذف تصویر از گاوصندوق") },
-            text = { Text("آیا از حذف دائمی «${state.summary.metadata.title}» اطمینان دارید؟") },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.large,
+            title = { Text("حذف تصویر از گاوصندوق", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                SecureDialogWindowFlagEffect()
+                Text(
+                    "آیا از حذف دائمی «${state.summary.metadata.title}» اطمینان دارید؟",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -341,6 +394,7 @@ fun SecureImageViewerDialog(
                         onDeleteItem(state.summary.itemId)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Text("حذف دائمی")
@@ -355,5 +409,38 @@ fun SecureImageViewerDialog(
                 }
             }
         )
+    }
+}
+
+@Composable
+internal fun TheaterActionIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: androidx.compose.ui.graphics.Color,
+    enabled: Boolean,
+    testTag: String? = null,
+    onClick: () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .let { mod -> if (testTag != null) mod.testTag(testTag) else mod }
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = tint.copy(alpha = 0.12f),
+            modifier = Modifier.size(38.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = if (enabled) tint else tint.copy(alpha = 0.4f),
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        }
     }
 }

@@ -40,6 +40,8 @@ class VaultEncryptedVideoDataSource(
 
         transferInitializing(dataSpec)
 
+        runCatching { reader?.close() }
+        reader = null
         val openedReader = lease.openChunkReader()
         reader = openedReader
         val totalSize = openedReader.totalPlaintextBytes

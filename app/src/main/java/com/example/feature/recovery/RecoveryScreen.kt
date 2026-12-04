@@ -2,7 +2,6 @@ package com.example.feature.recovery
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,14 +24,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -49,9 +48,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.common.PersianFormatter
 import com.example.feature.common.PasswordStrengthIndicator
 import com.example.feature.common.SecurePasswordTextField
 import com.example.feature.common.VaultFeedbackBanner
+import com.example.feature.common.VaultSectionHeader
+import com.example.feature.common.VaultStepIndicator
+import com.example.feature.common.VaultSurfaceCard
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.VaultTheme
 
 @Composable
 fun RecoveryScreen(
@@ -71,6 +76,8 @@ fun RecoveryScreen(
     BackHandler {
         viewModel.abortRecovery(onCancelled = onCancelRecovery)
     }
+
+    val currentStepNum = if (uiState.step == RecoveryStep.ENTER_RECOVERY_KEY) 1 else 2
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -94,26 +101,44 @@ fun RecoveryScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    IconButton(
-                        onClick = {
-                            viewModel.abortRecovery(onCancelled = onCancelRecovery)
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("recovery_back_button")
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "بازگشت"
+                        IconButton(
+                            onClick = {
+                                viewModel.abortRecovery(onCancelled = onCancelRecovery)
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("recovery_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "بازگشت"
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "بازیابی دسترسی با کلید بازیابی",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        Text(
+                            text = PersianFormatter.toPersianDigits("مرحله $currentStepNum از ۲"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Text(
-                        text = "بازیابی دسترسی با کلید بازیابی",
-                        style = MaterialTheme.typography.headlineSmall
-                    )
                 }
+
+                VaultStepIndicator(
+                    currentStep = currentStepNum,
+                    totalSteps = 2,
+                    stepLabels = listOf("احراز کلید بازیابی", "تعیین رمز جدید")
+                )
 
                 uiState.errorMessage?.let { err ->
                     VaultFeedbackBanner(message = err, isError = true)
@@ -144,73 +169,65 @@ private fun EnterRecoveryKeyCard(
 ) {
     var recoveryKeyText by remember { mutableStateOf("") }
 
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(Icons.Filled.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    text = "وارد کردن کلید بازیابی",
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
+    VaultSurfaceCard(emphasized = true) {
+        VaultSectionHeader(
+            title = "وارد کردن کلید بازیابی",
+            subtitle = "۵۶ کاراکتر با پیشوند VLT1-",
+            icon = Icons.Filled.Key,
+            iconTint = VaultTheme.extra.gold
+        )
 
-            Text(
-                text = "کلید بازیابی ۵۶ کاراکتری خود (شروع‌شده با VLT1-) را وارد کنید. پس از تایید، کلید مادر بدون آسیب به داده‌های قبلی بازیابی می‌شود.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Text(
+            text = "کلید بازیابی ۵۶ کاراکتری خود (شروع‌شده با VLT1-) را وارد کنید. پس از تایید، کلید مادر بدون آسیب به داده‌های قبلی بازیابی می‌شود.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                OutlinedTextField(
-                    value = recoveryKeyText,
-                    onValueChange = { recoveryKeyText = it },
-                    label = { Text("VLT1-XXXX-XXXX-...") },
-                    minLines = 3,
-                    enabled = !isProcessing,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("recovery_key_input")
-                )
-            }
-
-            Button(
-                onClick = {
-                    val key = recoveryKeyText
-                    recoveryKeyText = ""
-                    onSubmitKey(key)
-                },
-                enabled = !isProcessing && recoveryKeyText.isNotBlank(),
-                shape = RoundedCornerShape(16.dp),
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            OutlinedTextField(
+                value = recoveryKeyText,
+                onValueChange = { recoveryKeyText = it },
+                label = { Text("VLT1-XXXX-XXXX-...") },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = JetBrainsMonoFontFamily
+                ),
+                minLines = 3,
+                enabled = !isProcessing,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
-                    .minimumInteractiveComponentSize()
-                    .testTag("recovery_verify_key_button")
-            ) {
-                if (isProcessing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("در حال بررسی و بازگشایی کلید مادر...")
-                } else {
-                    Text("بررسی کلید بازیابی")
-                }
+                    .testTag("recovery_key_input")
+            )
+        }
+
+        Button(
+            onClick = {
+                val key = recoveryKeyText
+                recoveryKeyText = ""
+                onSubmitKey(key)
+            },
+            enabled = !isProcessing && recoveryKeyText.isNotBlank(),
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .minimumInteractiveComponentSize()
+                .testTag("recovery_verify_key_button")
+        ) {
+            if (isProcessing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("در حال بررسی و بازگشایی کلید مادر...")
+            } else {
+                Text("بررسی کلید بازیابی", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -226,81 +243,65 @@ private fun SetNewPasswordAfterRecoveryCard(
     var confirmPassword by remember { mutableStateOf("") }
     val strength = remember(newPassword) { evaluateStrength(newPassword) }
 
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
-    ) {
-        Column(
+    VaultSurfaceCard(emphasized = true) {
+        VaultSectionHeader(
+            title = "تعیین رمز اصلی جدید",
+            subtitle = "بازرمزنگاری اتمیک بدون تغییر داده‌های گاوصندوق",
+            icon = Icons.Filled.LockReset
+        )
+
+        VaultFeedbackBanner(
+            message = "کلید مادر تایید شد! اکنون رمز اصلی جدیدی انتخاب کنید؛ تمامی فایل‌ها و اطلاعات قبلی شما دست‌نخورده باقی می‌مانند.",
+            isError = false
+        )
+
+        SecurePasswordTextField(
+            value = newPassword,
+            onValueChange = { newPassword = it },
+            label = "رمز اصلی جدید",
+            testTag = "recovery_new_password_input",
+            enabled = !isProcessing
+        )
+
+        if (newPassword.isNotEmpty()) {
+            PasswordStrengthIndicator(evaluation = strength)
+        }
+
+        SecurePasswordTextField(
+            value = confirmPassword,
+            onValueChange = { confirmPassword = it },
+            label = "تکرار رمز اصلی جدید",
+            testTag = "recovery_confirm_password_input",
+            enabled = !isProcessing,
+            isError = confirmPassword.isNotEmpty() && confirmPassword != newPassword
+        )
+
+        Button(
+            onClick = {
+                val p = newPassword.toCharArray()
+                val c = confirmPassword.toCharArray()
+                newPassword = ""
+                confirmPassword = ""
+                onSaveNewPassword(p, c)
+            },
+            enabled = !isProcessing && strength.isAcceptable && confirmPassword.isNotEmpty(),
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .height(54.dp)
+                .minimumInteractiveComponentSize()
+                .testTag("recovery_save_new_password_button")
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(Icons.Filled.LockReset, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    text = "تعیین رمز اصلی جدید",
-                    style = MaterialTheme.typography.titleMedium
+            if (isProcessing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
                 )
-            }
-
-            Text(
-                text = "کلید مادر تایید شد! اکنون رمز اصلی جدیدی انتخاب کنید. تمامی اطلاعات رمزنگاری‌شده قبلی شما دست‌نخورده و قابل دسترس باقی می‌مانند.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            SecurePasswordTextField(
-                value = newPassword,
-                onValueChange = { newPassword = it },
-                label = "رمز اصلی جدید",
-                testTag = "recovery_new_password_input",
-                enabled = !isProcessing
-            )
-
-            if (newPassword.isNotEmpty()) {
-                PasswordStrengthIndicator(evaluation = strength)
-            }
-
-            SecurePasswordTextField(
-                value = confirmPassword,
-                onValueChange = { confirmPassword = it },
-                label = "تکرار رمز اصلی جدید",
-                testTag = "recovery_confirm_password_input",
-                enabled = !isProcessing
-            )
-
-            Button(
-                onClick = {
-                    val p = newPassword.toCharArray()
-                    val c = confirmPassword.toCharArray()
-                    newPassword = ""
-                    confirmPassword = ""
-                    onSaveNewPassword(p, c)
-                },
-                enabled = !isProcessing && strength.isAcceptable && confirmPassword.isNotEmpty(),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .minimumInteractiveComponentSize()
-                    .testTag("recovery_save_new_password_button")
-            ) {
-                if (isProcessing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("در حال ثبت اتمیک رمز جدید...")
-                } else {
-                    Text("ذخیره رمز جدید و ورود به گاوصندوق")
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("در حال ثبت اتمیک رمز جدید...")
+            } else {
+                Text("ذخیره رمز جدید و ورود به گاوصندوق", style = MaterialTheme.typography.labelLarge)
             }
         }
     }

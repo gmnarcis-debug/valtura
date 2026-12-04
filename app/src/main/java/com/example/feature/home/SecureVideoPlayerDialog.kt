@@ -3,19 +3,18 @@ package com.example.feature.home
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +24,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -72,6 +76,11 @@ import com.example.data.storage.VaultEncryptedVideoDataSource
 import com.example.domain.model.ItemIntegrityReport
 import com.example.domain.model.VaultFolder
 import com.example.domain.model.VaultItemSummary
+import com.example.feature.common.SecureDialogWindowFlagEffect
+import com.example.feature.common.VaultBadgePill
+import com.example.ui.theme.VaultSoftGray
+import com.example.ui.theme.VaultTextWhite
+import com.example.ui.theme.VaultTheme
 import kotlinx.coroutines.delay
 
 @OptIn(UnstableApi::class)
@@ -139,6 +148,19 @@ fun SecureVideoPlayerDialog(
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                runCatching { exoPlayer.pause() }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     // Keep screen awake during playback
     DisposableEffect(view, isPlaying) {
         val prevKeep = view.keepScreenOn
@@ -154,7 +176,11 @@ fun SecureVideoPlayerDialog(
     LaunchedEffect(exoPlayer, lease) {
         while (true) {
             if (!lease.isActive()) {
-                runCatching { exoPlayer.stop() }
+                runCatching {
+                    exoPlayer.playWhenReady = false
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
+                }
                 onDismiss()
                 break
             }
@@ -167,25 +193,32 @@ fun SecureVideoPlayerDialog(
         }
     }
 
+    val theaterBg = VaultTheme.extra.mediaTheaterBg
+    val theaterSurface = VaultTheme.extra.mediaTheaterSurface
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        SecureDialogWindowFlagEffect()
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF06080D))
+                .background(theaterBg)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .testTag("dialog_secure_video_player"),
-            color = Color(0xFF06080D)
+            color = theaterBg
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Header
-                Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
+                // Sleek Theater Header
+                Surface(
+                    color = theaterSurface.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, VaultTextWhite.copy(alpha = 0.08f))
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -195,23 +228,39 @@ fun SecureVideoPlayerDialog(
                                 .minimumInteractiveComponentSize()
                                 .testTag("video_player_close_button")
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = "بستن پخش‌کننده ویدئو")
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "بستن پخش‌کننده ویدئو",
+                                tint = VaultTextWhite
+                            )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = state.summary.metadata.title,
                                 style = MaterialTheme.typography.titleSmall,
+                                color = VaultTextWhite,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "پخش جریانی رمزنگاری‌شده در لحظه • ${PersianFormatter.formatByteSize(state.summary.metadata.contentSizeBytes)}",
+                                text = PersianFormatter.toPersianDigits(
+                                    "پخش جریانی رمزنگاری‌شده در لحظه • ${PersianFormatter.formatByteSize(state.summary.metadata.contentSizeBytes)}"
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = VaultSoftGray,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        VaultBadgePill(
+                            text = "جریان امن",
+                            icon = Icons.Filled.Lock,
+                            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            contentColor = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
 
@@ -246,46 +295,59 @@ fun SecureVideoPlayerDialog(
 
                     playbackError?.let { msg ->
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f),
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.94f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                             modifier = Modifier.padding(20.dp)
                         ) {
                             Text(
                                 text = msg,
                                 style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.padding(14.dp)
                             )
                         }
                     }
                 }
 
-                // Custom Luxury Dark Controls & Item Actions
+                // Custom Theater Controls & Item Actions
                 Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+                    color = theaterSurface.copy(alpha = 0.96f),
+                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    border = BorderStroke(1.dp, VaultTextWhite.copy(alpha = 0.08f))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         val effectiveMax = durationMs.coerceAtLeast(1L)
                         val displayPos = if (isScrubbing) scrubPosMs else currentPosMs.coerceAtMost(effectiveMax)
+                        val canControlPlayback = lease.isActive() && playbackError == null
 
                         Slider(
                             value = displayPos.toFloat(),
                             onValueChange = {
-                                isScrubbing = true
-                                scrubPosMs = it.toLong()
+                                if (canControlPlayback) {
+                                    isScrubbing = true
+                                    scrubPosMs = it.toLong()
+                                }
                             },
                             onValueChangeFinished = {
-                                exoPlayer.seekTo(scrubPosMs)
-                                currentPosMs = scrubPosMs
+                                if (canControlPlayback) {
+                                    exoPlayer.seekTo(scrubPosMs)
+                                    currentPosMs = scrubPosMs
+                                }
                                 isScrubbing = false
                             },
                             valueRange = 0f..effectiveMax.toFloat(),
-                            enabled = durationMs > 0L,
+                            enabled = canControlPlayback && durationMs > 0L,
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = VaultTextWhite.copy(alpha = 0.16f)
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("video_timeline_slider")
@@ -298,31 +360,40 @@ fun SecureVideoPlayerDialog(
                         ) {
                             Text(
                                 text = PersianFormatter.formatDurationMs(displayPos),
-                                style = MaterialTheme.typography.labelMedium
+                                style = MaterialTheme.typography.labelMedium,
+                                color = VaultSoftGray
                             )
 
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 IconButton(
                                     onClick = {
+                                        if (!canControlPlayback) return@IconButton
                                         val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
                                         exoPlayer.seekTo(target)
                                     },
+                                    enabled = canControlPlayback,
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .testTag("video_replay_10s_button")
                                 ) {
-                                    Icon(Icons.Filled.Replay10, contentDescription = "۱۰ ثانیه به عقب")
+                                    Icon(
+                                        Icons.Filled.Replay10,
+                                        contentDescription = "۱۰ ثانیه به عقب",
+                                        tint = VaultTextWhite
+                                    )
                                 }
 
                                 Surface(
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shadowElevation = 4.dp
                                 ) {
                                     IconButton(
                                         onClick = {
+                                            if (!canControlPlayback) return@IconButton
                                             if (exoPlayer.playbackState == Player.STATE_ENDED) {
                                                 exoPlayer.seekTo(0L)
                                                 exoPlayer.playWhenReady = true
@@ -332,8 +403,9 @@ fun SecureVideoPlayerDialog(
                                                 exoPlayer.play()
                                             }
                                         },
+                                        enabled = canControlPlayback,
                                         modifier = Modifier
-                                            .size(50.dp)
+                                            .size(54.dp)
                                             .minimumInteractiveComponentSize()
                                             .testTag("video_play_pause_button")
                                     ) {
@@ -347,21 +419,28 @@ fun SecureVideoPlayerDialog(
 
                                 IconButton(
                                     onClick = {
+                                        if (!canControlPlayback) return@IconButton
                                         val target = (exoPlayer.currentPosition + 10_000L)
                                             .let { if (durationMs > 0L) it.coerceAtMost(durationMs) else it }
                                         exoPlayer.seekTo(target)
                                     },
+                                    enabled = canControlPlayback,
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .testTag("video_forward_10s_button")
                                 ) {
-                                    Icon(Icons.Filled.Forward10, contentDescription = "۱۰ ثانیه به جلو")
+                                    Icon(
+                                        Icons.Filled.Forward10,
+                                        contentDescription = "۱۰ ثانیه به جلو",
+                                        tint = VaultTextWhite
+                                    )
                                 }
                             }
 
                             Text(
                                 text = PersianFormatter.formatDurationMs(durationMs),
-                                style = MaterialTheme.typography.labelMedium
+                                style = MaterialTheme.typography.labelMedium,
+                                color = VaultSoftGray
                             )
                         }
 
@@ -369,51 +448,52 @@ fun SecureVideoPlayerDialog(
                             IntegrityStatusCard(report = it)
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = theaterBg.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, VaultTextWhite.copy(alpha = 0.07f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            IconButton(
-                                onClick = { showMetadataEditor = true },
-                                enabled = !isProcessing,
-                                modifier = Modifier.minimumInteractiveComponentSize()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
-                                Icon(Icons.Filled.Edit, contentDescription = "ویرایش مشخصات")
-                            }
-                            IconButton(
-                                onClick = onVerifyIntegrity,
-                                enabled = !isProcessing,
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(
-                                    Icons.Filled.VerifiedUser,
-                                    contentDescription = "بررسی اصالت",
-                                    tint = MaterialTheme.colorScheme.primary
+                                TheaterActionIcon(
+                                    icon = Icons.Filled.Edit,
+                                    contentDescription = "ویرایش مشخصات",
+                                    tint = VaultTextWhite,
+                                    enabled = !isProcessing,
+                                    onClick = { showMetadataEditor = true }
                                 )
-                            }
-                            IconButton(
-                                onClick = { onRequestExport(state.summary) },
-                                enabled = !isProcessing,
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.Filled.Download, contentDescription = "خروجی امن")
-                            }
-                            IconButton(
-                                onClick = { onRequestShare(state.summary) },
-                                enabled = !isProcessing,
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.Filled.Share, contentDescription = "اشتراک‌گذاری موقت")
-                            }
-                            IconButton(
-                                onClick = { showDeleteConfirm = true },
-                                enabled = !isProcessing,
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(
-                                    Icons.Filled.Delete,
+                                TheaterActionIcon(
+                                    icon = Icons.Filled.VerifiedUser,
+                                    contentDescription = "بررسی اصالت",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    enabled = !isProcessing,
+                                    onClick = onVerifyIntegrity
+                                )
+                                TheaterActionIcon(
+                                    icon = Icons.Filled.Download,
+                                    contentDescription = "خروجی امن",
+                                    tint = VaultTextWhite,
+                                    enabled = !isProcessing,
+                                    onClick = { onRequestExport(state.summary) }
+                                )
+                                TheaterActionIcon(
+                                    icon = Icons.Filled.Share,
+                                    contentDescription = "اشتراک‌گذاری موقت",
+                                    tint = VaultTextWhite,
+                                    enabled = !isProcessing,
+                                    onClick = { onRequestShare(state.summary) }
+                                )
+                                TheaterActionIcon(
+                                    icon = Icons.Filled.Delete,
                                     contentDescription = "حذف ویدئو",
-                                    tint = MaterialTheme.colorScheme.error
+                                    tint = MaterialTheme.colorScheme.error,
+                                    enabled = !isProcessing,
+                                    onClick = { showDeleteConfirm = true }
                                 )
                             }
                         }
@@ -439,8 +519,16 @@ fun SecureVideoPlayerDialog(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("حذف ویدئو از گاوصندوق") },
-            text = { Text("آیا از حذف دائمی «${state.summary.metadata.title}» اطمینان دارید؟") },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.large,
+            title = { Text("حذف ویدئو از گاوصندوق", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                SecureDialogWindowFlagEffect()
+                Text(
+                    "آیا از حذف دائمی «${state.summary.metadata.title}» اطمینان دارید؟",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -448,6 +536,7 @@ fun SecureVideoPlayerDialog(
                         onDeleteItem(state.summary.itemId)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Text("حذف دائمی")

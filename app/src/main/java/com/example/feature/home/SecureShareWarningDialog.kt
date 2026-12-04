@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -21,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -37,12 +37,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.core.common.PersianFormatter
 import com.example.domain.model.ItemIntegrityReport
 import com.example.domain.model.VaultFolder
 import com.example.domain.model.VaultItemSummary
+import com.example.feature.common.SecureDialogWindowFlagEffect
+import com.example.ui.theme.VaultTheme
 
 @Composable
 fun SecureShareWarningDialog(
@@ -52,6 +55,8 @@ fun SecureShareWarningDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
         modifier = Modifier.testTag("dialog_share_security_warning"),
         icon = {
             Icon(
@@ -62,23 +67,29 @@ fun SecureShareWarningDialog(
             )
         },
         title = {
-            Text("هشدار امنیتی اشتراک‌گذاری")
+            Text(
+                text = "هشدار امنیتی اشتراک‌گذاری",
+                style = MaterialTheme.typography.titleLarge
+            )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SecureDialogWindowFlagEffect()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "برای اشتراک‌گذاری «${item.metadata.title}» با برنامه‌های دیگر، یک نسخه رمزگشایی‌شده موقت از طریق FileProvider ساخته می‌شود.",
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                 ) {
                     Text(
                         text = "پس از ارسال فایل به برنامه مقصد، والتورا کنترلی بر نگهداری یا کپی شدن فایل در برنامه خارجی ندارد. دسترسی موقت پس از ۶۰ ثانیه یا با بازگشت به برنامه لغو می‌شود.",
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(10.dp)
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(12.dp)
                     )
                 }
             }
@@ -90,6 +101,7 @@ fun SecureShareWarningDialog(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError
                 ),
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .testTag("confirm_share_warning_button")
@@ -130,9 +142,12 @@ fun MediaMetadataEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
         modifier = Modifier.testTag("dialog_edit_media_metadata"),
-        title = { Text("ویرایش عنوان و مشخصات") },
+        title = { Text("ویرایش عنوان و مشخصات", style = MaterialTheme.typography.titleLarge) },
         text = {
+            SecureDialogWindowFlagEffect()
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -143,6 +158,7 @@ fun MediaMetadataEditorDialog(
                     label = { Text("عنوان") },
                     singleLine = true,
                     enabled = !isProcessing,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("input_media_title")
@@ -154,12 +170,17 @@ fun MediaMetadataEditorDialog(
                     minLines = 2,
                     maxLines = 4,
                     enabled = !isProcessing,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("input_media_description")
                 )
                 if (folders.isNotEmpty()) {
-                    Text("پوشه:", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = "پوشه:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -169,13 +190,21 @@ fun MediaMetadataEditorDialog(
                         FilterChip(
                             selected = selectedFolderId == null,
                             onClick = { selectedFolderId = null },
-                            label = { Text("ریشه") }
+                            label = { Text("ریشه") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            )
                         )
                         folders.forEach { folder ->
                             FilterChip(
                                 selected = selectedFolderId == folder.folderId,
                                 onClick = { selectedFolderId = folder.folderId },
-                                label = { Text(folder.name) }
+                                label = { Text(folder.name) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                )
                             )
                         }
                     }
@@ -186,6 +215,7 @@ fun MediaMetadataEditorDialog(
             Button(
                 onClick = { onConfirm(title, description, selectedFolderId) },
                 enabled = !isProcessing && title.trim().isNotEmpty(),
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .testTag("confirm_edit_media_metadata_button")
@@ -213,44 +243,62 @@ fun BatchMoveItemsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
         modifier = Modifier.testTag("dialog_batch_move_items"),
         title = {
-            Text(PersianFormatter.toPersianDigits("انتقال $selectedCount مورد انتخاب‌شده"))
+            Text(
+                text = PersianFormatter.toPersianDigits("انتقال $selectedCount مورد انتخاب‌شده"),
+                style = MaterialTheme.typography.titleLarge
+            )
         },
         text = {
+            SecureDialogWindowFlagEffect()
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(MaterialTheme.shapes.small)
                         .clickable { onSelectFolder(null) }
                         .minimumInteractiveComponentSize()
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .testTag("batch_move_target_root"),
-                    verticalAlignment = Alignment.CenterVertically
+                        .testTag("batch_move_target_root")
                 ) {
-                    RadioButton(selected = false, onClick = { onSelectFolder(null) })
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("ریشه گاوصندوق")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = false, onClick = { onSelectFolder(null) })
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("ریشه گاوصندوق", style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
 
                 folders.forEach { folder ->
-                    Row(
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, Color.Transparent),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(MaterialTheme.shapes.small)
                             .clickable { onSelectFolder(folder.folderId) }
                             .minimumInteractiveComponentSize()
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .testTag("batch_move_target_${folder.folderId}"),
-                        verticalAlignment = Alignment.CenterVertically
+                            .testTag("batch_move_target_${folder.folderId}")
                     ) {
-                        RadioButton(selected = false, onClick = { onSelectFolder(folder.folderId) })
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(folder.name)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = false, onClick = { onSelectFolder(folder.folderId) })
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(folder.name, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
             }
@@ -272,30 +320,30 @@ fun IntegrityStatusCard(
     report: ItemIntegrityReport,
     modifier: Modifier = Modifier
 ) {
+    val extra = VaultTheme.extra
+    val accent = if (report.isFullyValid) extra.success else MaterialTheme.colorScheme.error
+    val bg = if (report.isFullyValid) {
+        extra.successContainer.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.78f)
+    }
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (report.isFullyValid) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-        } else {
-            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
-        },
+        shape = MaterialTheme.shapes.medium,
+        color = bg,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("media_integrity_status_badge")
     ) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
                 imageVector = Icons.Filled.VerifiedUser,
                 contentDescription = null,
-                tint = if (report.isFullyValid) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.error
-                },
+                tint = accent,
                 modifier = Modifier.size(18.dp)
             )
             Text(
@@ -304,7 +352,8 @@ fun IntegrityStatusCard(
                 } else {
                     "هشدار: نقص یا دست‌کاری در داده‌های رمزنگاری‌شده شناسایی شد."
                 },
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
+                color = if (report.isFullyValid) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onErrorContainer
             )
         }
     }

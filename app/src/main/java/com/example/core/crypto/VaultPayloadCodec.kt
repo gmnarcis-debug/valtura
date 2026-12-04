@@ -368,6 +368,14 @@ object VaultPayloadCodec {
             ) {
                 return SecurityResult.Error(SecurityError.CorruptedPayload)
             }
+            val expectedChunks = if (totalPlaintextBytes == 0L) {
+                1L
+            } else {
+                ((totalPlaintextBytes - 1L) / chunkSize.toLong()) + 1L
+            }
+            if (totalChunks != expectedChunks) {
+                return SecurityResult.Error(SecurityError.CorruptedPayload)
+            }
             val sha256 = ByteArray(hashLen)
             inp.readFully(sha256)
             if (inp.available() != 0) {

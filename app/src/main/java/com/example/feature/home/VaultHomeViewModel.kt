@@ -42,8 +42,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Collections
 import java.util.Locale
 
@@ -60,6 +65,11 @@ data class OpenedImageViewerState(
 )
 
 data class OpenedVideoViewerState(
+    val summary: VaultItemSummary,
+    val lease: VaultMediaReadLease
+)
+
+data class OpenedAudioPlayerState(
     val summary: VaultItemSummary,
     val lease: VaultMediaReadLease
 )
@@ -97,9 +107,12 @@ data class VaultHomeUiState(
     val activeShareInfo: VaultActiveShareInfo? = null,
     val openedImageState: OpenedImageViewerState? = null,
     val openedVideoState: OpenedVideoViewerState? = null,
+    val openedAudioState: OpenedAudioPlayerState? = null,
     val openedDocumentState: OpenedDocumentViewerState? = null,
     val pendingShareWarningItem: VaultItemSummary? = null,
-    val pendingExportItem: VaultItemSummary? = null
+    val pendingExportItem: VaultItemSummary? = null,
+    val totalContentSizeBytes: Long = 0L,
+    val totalEncryptedStorageBytes: Long = 0L
 )
 
 class VaultHomeViewModel(application: Application) : AndroidViewModel(application) {
@@ -118,7 +131,8 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
     val shareIntentEvents: SharedFlow<Intent> = _shareIntentEvents.asSharedFlow()
 
     private val inFlightThumbnailIds = Collections.synchronizedSet(HashSet<String>())
-    private var importJob: Job? = null
+    private val importMutex = Mutex()
+    private val activeImportJobs = Collections.synchronizedSet(HashSet<Job>())
     private var exportJob: Job? = null
     private var shareExpiryJob: Job? = null
 
@@ -146,18 +160,18 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
             VaultMediaCategory.ALL_AND_TEXT to folderScopedItems.size,
             VaultMediaCategory.IMAGES to folderScopedItems.count { it.itemType == VaultItemType.IMAGE },
             VaultMediaCategory.VIDEOS to folderScopedItems.count { it.itemType == VaultItemType.VIDEO },
-            VaultMediaCategory.DOCUMENTS to folderScopedItems.count {
-                it.itemType == VaultItemType.DOCUMENT || it.itemType == VaultItemType.GENERAL_FILE
-            }
+            VaultMediaCategory.AUDIO to folderScopedItems.count { it.itemType == VaultItemType.AUDIO },
+            VaultMediaCategory.DOCUMENTS to folderScopedItems.count { it.itemType == VaultItemType.DOCUMENT },
+            VaultMediaCategory.OTHERS to folderScopedItems.count { it.itemType == VaultItemType.GENERAL_FILE }
         )
 
         val categoryFiltered = when (storage.selectedMediaCategory) {
             VaultMediaCategory.ALL_AND_TEXT -> folderScopedItems
             VaultMediaCategory.IMAGES -> folderScopedItems.filter { it.itemType == VaultItemType.IMAGE }
             VaultMediaCategory.VIDEOS -> folderScopedItems.filter { it.itemType == VaultItemType.VIDEO }
-            VaultMediaCategory.DOCUMENTS -> folderScopedItems.filter {
-                it.itemType == VaultItemType.DOCUMENT || it.itemType == VaultItemType.GENERAL_FILE
-            }
+            VaultMediaCategory.AUDIO -> folderScopedItems.filter { it.itemType == VaultItemType.AUDIO }
+            VaultMediaCategory.DOCUMENTS -> folderScopedItems.filter { it.itemType == VaultItemType.DOCUMENT }
+            VaultMediaCategory.OTHERS -> folderScopedItems.filter { it.itemType == VaultItemType.GENERAL_FILE }
         }
 
         val trimmedQuery = storage.searchQuery.trim()
@@ -191,6 +205,9 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
         } else {
             emptySet()
         }
+        val totalPlainBytes = if (status.isUnlocked) {
+            effectiveAllItems.sumOf { it.metadata.contentSizeBytes }
+        } else 0L
 
         VaultHomeUiState(
             vaultStatus = status,
@@ -216,9 +233,12 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
             activeShareInfo = activeShare,
             openedImageState = if (status.isUnlocked) storage.openedImageState else null,
             openedVideoState = if (status.isUnlocked) storage.openedVideoState else null,
+            openedAudioState = if (status.isUnlocked) storage.openedAudioState else null,
             openedDocumentState = if (status.isUnlocked) storage.openedDocumentState else null,
             pendingShareWarningItem = if (status.isUnlocked) storage.pendingShareWarningItem else null,
-            pendingExportItem = if (status.isUnlocked) storage.pendingExportItem else null
+            pendingExportItem = if (status.isUnlocked) storage.pendingExportItem else null,
+            totalContentSizeBytes = totalPlainBytes,
+            totalEncryptedStorageBytes = if (status.isUnlocked) storage.encryptedStorageBytes else 0L
         )
     }.stateIn(
         scope = viewModelScope,
@@ -234,13 +254,26 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         viewModelScope.launch {
+            repository.observeVaultStatus()
+                .map { it.isUnlocked }
+                .distinctUntilChanged()
+                .collectLatest { isUnlocked ->
+                    if (isUnlocked) {
+                        mediaManager.cleanupShareIfExpired()
+                        (VaultServiceLocator.provideStorageRepository(getApplication())
+                            as? com.example.data.repository.VaultStorageRepositoryImpl)
+                            ?.reconcileOrphanEncryptedBlobs()
+                    }
+                }
+        }
+
+        viewModelScope.launch {
             combine(
                 repository.observeVaultStatus(),
                 storageUseCases.observeChanges()
             ) { status, _ -> status.isUnlocked }
                 .collectLatest { isUnlocked ->
                     if (isUnlocked) {
-                        mediaManager.cleanupShareIfExpired()
                         refreshStorageSnapshot()
                     } else {
                         clearDecryptedStorageOnly(includeShareCache = false)
@@ -271,21 +304,25 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
         val importProgress: VaultImportProgress? = null,
         val openedImageState: OpenedImageViewerState? = null,
         val openedVideoState: OpenedVideoViewerState? = null,
+        val openedAudioState: OpenedAudioPlayerState? = null,
         val openedDocumentState: OpenedDocumentViewerState? = null,
         val pendingShareWarningItem: VaultItemSummary? = null,
-        val pendingExportItem: VaultItemSummary? = null
+        val pendingExportItem: VaultItemSummary? = null,
+        val encryptedStorageBytes: Long = 0L
     )
 
     private fun closeActiveViewersInternal(state: LocalStorageState) {
         state.openedItemDetail?.wipeSensitiveContent()
         state.openedVideoState?.lease?.invalidate()
+        state.openedAudioState?.lease?.invalidate()
         runCatching { state.openedDocumentState?.pdfSession?.close() }
         // Thumbnail bytes copies owned by UI state are wiped after state emission drops references
     }
 
     private fun clearDecryptedStorageOnly(includeShareCache: Boolean = false) {
-        importJob?.cancel(CancellationException("VAULT_LOCKED"))
-        importJob = null
+        val jobsSnapshot = synchronized(activeImportJobs) { activeImportJobs.toList() }
+        jobsSnapshot.forEach { it.cancel(CancellationException("VAULT_LOCKED")) }
+        activeImportJobs.clear()
         exportJob?.cancel(CancellationException("VAULT_LOCKED"))
         exportJob = null
         inFlightThumbnailIds.clear()
@@ -309,28 +346,36 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
         if (foldersResult is SecurityResult.Success && itemsResult is SecurityResult.Success) {
             val items = itemsResult.value
             val byId = items.associateBy { it.itemId }
-            val current = _storageState.value
-            val validThumbs = current.thumbnailBytesMap.filterKeys { byId.containsKey(it) }
-            _storageState.value = current.copy(
-                folders = foldersResult.value,
-                allItems = items,
-                thumbnailBytesMap = validThumbs,
-                openedImageState = current.openedImageState?.let { st ->
-                    byId[st.summary.itemId]?.let { st.copy(summary = it) }
-                },
-                openedVideoState = current.openedVideoState?.let { st ->
-                    byId[st.summary.itemId]?.let { st.copy(summary = it) } ?: run {
-                        st.lease.invalidate()
-                        null
+            _storageState.update { current ->
+                val validThumbs = current.thumbnailBytesMap.filterKeys { byId.containsKey(it) }
+                current.copy(
+                    folders = foldersResult.value,
+                    allItems = items,
+                    thumbnailBytesMap = validThumbs,
+                    encryptedStorageBytes = mediaManager.totalEncryptedBlobBytes(),
+                    openedImageState = current.openedImageState?.let { st ->
+                        byId[st.summary.itemId]?.let { st.copy(summary = it) }
+                    },
+                    openedVideoState = current.openedVideoState?.let { st ->
+                        byId[st.summary.itemId]?.let { st.copy(summary = it) } ?: run {
+                            st.lease.invalidate()
+                            null
+                        }
+                    },
+                    openedAudioState = current.openedAudioState?.let { st ->
+                        byId[st.summary.itemId]?.let { st.copy(summary = it) } ?: run {
+                            st.lease.invalidate()
+                            null
+                        }
+                    },
+                    openedDocumentState = current.openedDocumentState?.let { st ->
+                        byId[st.summary.itemId]?.let { st.copy(summary = it) } ?: run {
+                            runCatching { st.pdfSession?.close() }
+                            null
+                        }
                     }
-                },
-                openedDocumentState = current.openedDocumentState?.let { st ->
-                    byId[st.summary.itemId]?.let { st.copy(summary = it) } ?: run {
-                        runCatching { st.pdfSession?.close() }
-                        null
-                    }
-                }
-            )
+                )
+            }
         } else if (foldersResult is SecurityResult.Error || itemsResult is SecurityResult.Error) {
             clearDecryptedStorageOnly(includeShareCache = false)
         }
@@ -401,12 +446,16 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
         val cached = thumbnailCache.get(sessionGen, item.itemId)
         if (cached != null) {
             inFlightThumbnailIds.remove(item.itemId)
-            val currentMap = _storageState.value.thumbnailBytesMap
-            if (sessionManager.isUnlocked() && !currentMap.containsKey(item.itemId)) {
-                _storageState.value = _storageState.value.copy(
-                    thumbnailBytesMap = currentMap + (item.itemId to cached)
-                )
-            } else {
+            var stored = false
+            _storageState.update { current ->
+                if (sessionManager.isUnlocked() && !current.thumbnailBytesMap.containsKey(item.itemId)) {
+                    stored = true
+                    current.copy(thumbnailBytesMap = current.thumbnailBytesMap + (item.itemId to cached))
+                } else {
+                    current
+                }
+            }
+            if (!stored) {
                 ByteArrayUtils.wipe(cached)
             }
             return
@@ -422,12 +471,16 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
                             sessionManager.currentGeneration() == sessionGen
                         ) {
                             thumbnailCache.put(sessionGen, item.itemId, bytes)
-                            val currentMap = _storageState.value.thumbnailBytesMap
-                            if (!currentMap.containsKey(item.itemId)) {
-                                _storageState.value = _storageState.value.copy(
-                                    thumbnailBytesMap = currentMap + (item.itemId to bytes)
-                                )
-                            } else {
+                            var stored = false
+                            _storageState.update { current ->
+                                if (!current.thumbnailBytesMap.containsKey(item.itemId)) {
+                                    stored = true
+                                    current.copy(thumbnailBytesMap = current.thumbnailBytesMap + (item.itemId to bytes))
+                                } else {
+                                    current
+                                }
+                            }
+                            if (!stored) {
                                 ByteArrayUtils.wipe(bytes)
                             }
                         } else {
@@ -448,79 +501,116 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
         folderId: String?
     ) {
         if (uris.isEmpty()) return
-        importJob?.cancel(CancellationException("SUPERSEDED_IMPORT"))
-        importJob = viewModelScope.launch {
-            _localState.value = _localState.value.copy(
-                errorMessage = null,
-                statusMessage = null
-            )
-            var successCount = 0
-            var lastError: SecurityError? = null
+        val job = viewModelScope.launch {
+            importMutex.withLock {
+                _localState.update {
+                    it.copy(
+                        errorMessage = null,
+                        statusMessage = null
+                    )
+                }
+                var successCount = 0
+                var lastError: SecurityError? = null
 
-            try {
-                uris.forEachIndexed { index, uri ->
-                    val inspected = mediaManager.inspectUri(uri)
-                    _storageState.value = _storageState.value.copy(
-                        importProgress = VaultImportProgress(
-                            currentIndex = index + 1,
-                            totalCount = uris.size,
-                            currentTitle = inspected.displayName,
-                            stageLabel = "در حال آماده‌سازی..."
-                        )
-                    )
-                    when (
-                        val res = mediaManager.importUri(
-                            uri = uri,
-                            targetType = targetType,
-                            folderId = folderId,
-                            onStageUpdate = { stage ->
-                                val prev = _storageState.value.importProgress
-                                if (prev != null) {
-                                    _storageState.value = _storageState.value.copy(
-                                        importProgress = prev.copy(stageLabel = stage)
-                                    )
+                try {
+                    uris.forEachIndexed { index, uri ->
+                        val inspected = mediaManager.inspectUri(uri)
+                        _storageState.update {
+                            it.copy(
+                                importProgress = VaultImportProgress(
+                                    currentIndex = index + 1,
+                                    totalCount = uris.size,
+                                    currentTitle = inspected.displayName,
+                                    stageLabel = "در حال آماده‌سازی..."
+                                )
+                            )
+                        }
+                        when (
+                            val res = mediaManager.importUri(
+                                uri = uri,
+                                targetType = targetType,
+                                folderId = folderId,
+                                onStageUpdate = { stage ->
+                                    _storageState.update { current ->
+                                        val prev = current.importProgress
+                                        if (prev != null) {
+                                            current.copy(importProgress = prev.copy(stageLabel = stage))
+                                        } else {
+                                            current
+                                        }
+                                    }
                                 }
+                            )
+                        ) {
+                            is SecurityResult.Success -> {
+                                successCount++
+                                refreshStorageSnapshot()
                             }
-                        )
-                    ) {
-                        is SecurityResult.Success -> successCount++
-                        is SecurityResult.Error -> lastError = res.error
+                            is SecurityResult.Error -> lastError = res.error
+                        }
                     }
+                    refreshStorageSnapshot()
+                    if (successCount > 0) {
+                        val importedCategory = categoryForItemType(targetType)
+                        _storageState.update { current ->
+                            // Keep ALL_AND_TEXT so previously imported items of any type never disappear;
+                            // if user was viewing another specific category filter, broaden to ALL_AND_TEXT
+                            // so both old items and newly imported items are visible together.
+                            val nextCategory = when {
+                                current.selectedMediaCategory == VaultMediaCategory.ALL_AND_TEXT ->
+                                    VaultMediaCategory.ALL_AND_TEXT
+                                importedCategory != null && current.selectedMediaCategory == importedCategory ->
+                                    importedCategory
+                                else ->
+                                    VaultMediaCategory.ALL_AND_TEXT
+                            }
+                            current.copy(selectedMediaCategory = nextCategory)
+                        }
+                    }
+                    _localState.update {
+                        it.copy(
+                            statusMessage = if (successCount > 0) {
+                                PersianFormatter.toPersianDigits("$successCount فایل با رمزنگاری AES-256-GCM وارد گاوصندوق شد.")
+                            } else null,
+                            errorMessage = if (lastError != null) {
+                                SecurityErrorMapper.toPersianMessage(lastError)
+                            } else null
+                        )
+                    }
+                } catch (c: CancellationException) {
+                    if (c.message == "USER_CANCELLED_IMPORT") {
+                        _localState.update {
+                            it.copy(
+                                statusMessage = "واردسازی لغو شد و فایل ناتمامی روی حافظه باقی نماند.",
+                                errorMessage = null
+                            )
+                        }
+                    }
+                } finally {
+                    _storageState.update { it.copy(importProgress = null) }
                 }
-                refreshStorageSnapshot()
-                val nextCategory = when (targetType) {
-                    VaultItemType.IMAGE -> VaultMediaCategory.IMAGES
-                    VaultItemType.VIDEO -> VaultMediaCategory.VIDEOS
-                    VaultItemType.DOCUMENT -> VaultMediaCategory.DOCUMENTS
-                    else -> _storageState.value.selectedMediaCategory
-                }
-                _storageState.value = _storageState.value.copy(selectedMediaCategory = nextCategory)
-                _localState.value = _localState.value.copy(
-                    statusMessage = if (successCount > 0) {
-                        PersianFormatter.toPersianDigits("$successCount فایل با رمزنگاری AES-256-GCM وارد گاوصندوق شد.")
-                    } else null,
-                    errorMessage = if (lastError != null) {
-                        SecurityErrorMapper.toPersianMessage(lastError)
-                    } else null
-                )
-            } catch (c: CancellationException) {
-                if (c.message == "USER_CANCELLED_IMPORT") {
-                    _localState.value = _localState.value.copy(
-                        statusMessage = "واردسازی لغو شد و فایل ناتمامی روی حافظه باقی نماند.",
-                        errorMessage = null
-                    )
-                }
-            } finally {
-                _storageState.value = _storageState.value.copy(importProgress = null)
-                importJob = null
             }
+        }
+        activeImportJobs.add(job)
+        job.invokeOnCompletion {
+            activeImportJobs.remove(job)
         }
     }
 
+    private fun categoryForItemType(itemType: VaultItemType): VaultMediaCategory? = when (itemType) {
+        VaultItemType.IMAGE -> VaultMediaCategory.IMAGES
+        VaultItemType.VIDEO -> VaultMediaCategory.VIDEOS
+        VaultItemType.AUDIO -> VaultMediaCategory.AUDIO
+        VaultItemType.DOCUMENT -> VaultMediaCategory.DOCUMENTS
+        VaultItemType.GENERAL_FILE -> VaultMediaCategory.OTHERS
+        else -> null
+    }
+
     fun cancelImport() {
-        importJob?.cancel(CancellationException("USER_CANCELLED_IMPORT"))
-        importJob = null
-        _storageState.value = _storageState.value.copy(importProgress = null)
+        val jobsSnapshot = synchronized(activeImportJobs) { activeImportJobs.toList() }
+        jobsSnapshot.forEach { it.cancel(CancellationException("USER_CANCELLED_IMPORT")) }
+        activeImportJobs.clear()
+        _storageState.update { it.copy(importProgress = null) }
         mediaManager.cleanupAllTransientCaches(includeShare = false)
     }
 
@@ -534,6 +624,7 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
         when (item.itemType) {
             VaultItemType.IMAGE -> openImageViewer(item)
             VaultItemType.VIDEO -> openVideoViewer(item)
+            VaultItemType.AUDIO -> openAudioPlayer(item)
             VaultItemType.DOCUMENT, VaultItemType.GENERAL_FILE -> openDocumentViewer(item)
             else -> openItem(item.itemId)
         }
@@ -576,6 +667,32 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
                     if (sessionManager.isUnlocked()) {
                         _storageState.value = _storageState.value.copy(
                             openedVideoState = OpenedVideoViewerState(summary = item, lease = res.value),
+                            integrityReport = null
+                        )
+                    } else {
+                        res.value.invalidate()
+                    }
+                    _localState.value = _localState.value.copy(isProcessing = false)
+                }
+                is SecurityResult.Error -> {
+                    _localState.value = _localState.value.copy(
+                        isProcessing = false,
+                        errorMessage = SecurityErrorMapper.toPersianMessage(res.error)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun openAudioPlayer(item: VaultItemSummary) {
+        closeMediaViewer()
+        _localState.value = _localState.value.copy(isProcessing = true, errorMessage = null)
+        viewModelScope.launch {
+            when (val res = storageUseCases.getItem.openMediaReadLease(item.itemId)) {
+                is SecurityResult.Success -> {
+                    if (sessionManager.isUnlocked()) {
+                        _storageState.value = _storageState.value.copy(
+                            openedAudioState = OpenedAudioPlayerState(summary = item, lease = res.value),
                             integrityReport = null
                         )
                     } else {
@@ -677,7 +794,10 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                     }
                 }
-                else -> Unit
+                DocumentPreviewKind.DOCX,
+                DocumentPreviewKind.XLSX,
+                DocumentPreviewKind.PPTX,
+                DocumentPreviewKind.OTHER -> Unit
             }
         }
     }
@@ -685,14 +805,17 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
     fun closeMediaViewer() {
         val current = _storageState.value
         val oldVideo = current.openedVideoState
+        val oldAudio = current.openedAudioState
         val oldDoc = current.openedDocumentState
         _storageState.value = current.copy(
             openedImageState = null,
             openedVideoState = null,
+            openedAudioState = null,
             openedDocumentState = null,
             integrityReport = null
         )
         oldVideo?.lease?.invalidate()
+        oldAudio?.lease?.invalidate()
         runCatching { oldDoc?.pdfSession?.close() }
         mediaManager.cleanupAllTransientCaches(includeShare = false)
     }
@@ -770,6 +893,7 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
                     if (cur.openedItemDetail?.summary?.itemId in idSet) closeOpenedItem()
                     if (cur.openedImageState?.summary?.itemId in idSet ||
                         cur.openedVideoState?.summary?.itemId in idSet ||
+                        cur.openedAudioState?.summary?.itemId in idSet ||
                         cur.openedDocumentState?.summary?.itemId in idSet
                     ) {
                         closeMediaViewer()
@@ -833,12 +957,14 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     }
                 }
-            } catch (_: CancellationException) {
-                _localState.value = _localState.value.copy(
-                    isProcessing = false,
-                    statusMessage = "ذخیره خروجی لغو شد.",
-                    errorMessage = null
-                )
+            } catch (c: CancellationException) {
+                if (c.message == "USER_CANCELLED_EXPORT") {
+                    _localState.value = _localState.value.copy(
+                        isProcessing = false,
+                        statusMessage = "ذخیره خروجی لغو شد.",
+                        errorMessage = null
+                    )
+                }
             } finally {
                 exportJob = null
             }
@@ -927,6 +1053,35 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
                     _localState.value = _localState.value.copy(
                         isProcessing = false,
                         statusMessage = "نام پوشه به «${res.value.name}» تغییر یافت.",
+                        errorMessage = null
+                    )
+                }
+                is SecurityResult.Error -> {
+                    _localState.value = _localState.value.copy(
+                        isProcessing = false,
+                        errorMessage = SecurityErrorMapper.toPersianMessage(res.error)
+                    )
+                }
+            }
+        }
+    }
+
+    fun moveFolder(folderId: String, newParentFolderId: String?) {
+        viewModelScope.launch {
+            _localState.value = _localState.value.copy(isProcessing = true, errorMessage = null, statusMessage = null)
+            when (val res = storageUseCases.moveFolder(folderId, newParentFolderId)) {
+                is SecurityResult.Success -> {
+                    val movedName = _storageState.value.folders
+                        .firstOrNull { it.folderId == folderId }
+                        ?.name
+                    refreshStorageSnapshot()
+                    _localState.value = _localState.value.copy(
+                        isProcessing = false,
+                        statusMessage = if (movedName != null) {
+                            "پوشه «$movedName» به مسیر جدید منتقل شد."
+                        } else {
+                            "پوشه به مسیر جدید منتقل شد."
+                        },
                         errorMessage = null
                     )
                 }
@@ -1131,6 +1286,7 @@ class VaultHomeViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     if (cur.openedImageState?.summary?.itemId == itemId ||
                         cur.openedVideoState?.summary?.itemId == itemId ||
+                        cur.openedAudioState?.summary?.itemId == itemId ||
                         cur.openedDocumentState?.summary?.itemId == itemId
                     ) {
                         closeMediaViewer()

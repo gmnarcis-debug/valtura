@@ -28,6 +28,7 @@ import com.example.domain.model.VaultItemType
 import com.example.domain.model.VaultMediaReadLease
 import com.example.domain.repository.VaultStorageRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -65,6 +66,53 @@ class VaultStorageRepositoryImpl(
         snapshot.forEach { lease ->
             runCatching { lease.invalidate() }
         }
+    }
+
+    private fun invalidateLeasesForItems(itemIds: Collection<String>) {
+        if (itemIds.isEmpty()) return
+        val idSet = itemIds.toHashSet()
+        val matching = activeMediaLeases.filter { it.itemId in idSet }
+        matching.forEach { lease ->
+            runCatching { lease.invalidate() }
+        }
+    }
+
+    /**
+     * Safely prunes unreferenced `.vltr` blobs (e.g., leftovers from an OS kill between file
+     * write and DB transaction commit) ONLY while unlocked and ONLY when every active DB
+     * stream manifest decrypts cleanly so tampered/unreadable manifests never trigger deletion.
+     */
+    suspend fun reconcileOrphanEncryptedBlobs(): Int {
+        val result = runSessionGuarded { vaultId, masterKey ->
+            withContext(dispatchers.default) {
+                storageWriteMutex.withLock {
+                    currentCoroutineContext().ensureActive()
+                    val allItems = withContext(dispatchers.io) { itemDao.getAllActiveItems(vaultId) }
+                    val referencedNames = HashSet<String>()
+                    for (item in allItems) {
+                        if (StorageMode.fromCode(item.storageMode) == StorageMode.FILE_BACKED_STREAM &&
+                            item.encryptedManifestBlob != null
+                        ) {
+                            when (val manifestRes = decryptFileManifest(item, masterKey)) {
+                                is SecurityResult.Success -> referencedNames.add(manifestRes.value.relativeEncryptedPath)
+                                is SecurityResult.Error -> return@withLock SecurityResult.Success(0)
+                            }
+                        }
+                    }
+                    val pruned = withContext(dispatchers.io) {
+                        var count = 0
+                        fileStore.listEncryptedBlobNames().forEach { name ->
+                            if (!referencedNames.contains(name) && fileStore.deleteEncryptedBlob(name)) {
+                                count++
+                            }
+                        }
+                        count
+                    }
+                    SecurityResult.Success(pruned)
+                }
+            }
+        }
+        return (result as? SecurityResult.Success)?.value ?: 0
     }
 
     override fun observeStorageChangeVersion(): Flow<Long> = _changeVersion.asStateFlow()
@@ -994,13 +1042,16 @@ class VaultStorageRepositoryImpl(
                         }
                     }
 
+                    invalidateLeasesForItems(uniqueIds)
                     withContext(dispatchers.io) {
                         database.withTransaction {
                             currentCoroutineContext().ensureActive()
                             itemDao.deleteByIds(uniqueIds)
                         }
-                        blobsToDelete.forEach { fileStore.deleteEncryptedBlob(it) }
-                        fileStore.cleanupCacheAndStaleTempFiles(includeShareCache = false)
+                        withContext(NonCancellable) {
+                            blobsToDelete.forEach { fileStore.deleteEncryptedBlob(it) }
+                            fileStore.cleanupCacheAndStaleTempFiles(includeShareCache = false)
+                        }
                     }
                     bumpChangeVersion()
                     SecurityResult.Success(Unit)
@@ -1359,6 +1410,7 @@ class VaultStorageRepositoryImpl(
                     }
                 }
 
+                invalidateLeasesForItems(itemsToDelete.map { it.itemId })
                 withContext(dispatchers.io) {
                     database.withTransaction {
                         currentCoroutineContext().ensureActive()
@@ -1367,8 +1419,10 @@ class VaultStorageRepositoryImpl(
                         }
                         folderDao.deleteByIds(folderSubtreeIds)
                     }
-                    blobsToDelete.forEach { fileStore.deleteEncryptedBlob(it) }
-                    fileStore.cleanupCacheAndStaleTempFiles()
+                    withContext(NonCancellable) {
+                        blobsToDelete.forEach { fileStore.deleteEncryptedBlob(it) }
+                        fileStore.cleanupCacheAndStaleTempFiles(includeShareCache = false)
+                    }
                 }
                 bumpChangeVersion()
                 SecurityResult.Success(Unit)

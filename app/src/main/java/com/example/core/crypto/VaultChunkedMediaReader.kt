@@ -57,6 +57,20 @@ class VaultChunkedMediaReader(
         if (!isLeaseActive()) {
             throw IOException("VAULT_SESSION_INACTIVE")
         }
+        if (manifest.chunkSize !in ChunkedStreamCipher.MIN_CHUNK_SIZE_BYTES..ChunkedStreamCipher.MAX_CHUNK_SIZE_BYTES ||
+            manifest.totalChunks <= 0L ||
+            manifest.totalPlaintextBytes < 0L
+        ) {
+            throw IOException("VAULT_INVALID_MANIFEST")
+        }
+        val expectedChunks = if (manifest.totalPlaintextBytes == 0L) {
+            1L
+        } else {
+            ((manifest.totalPlaintextBytes - 1L) / manifest.chunkSize.toLong()) + 1L
+        }
+        if (manifest.totalChunks != expectedChunks) {
+            throw IOException("VAULT_MANIFEST_CHUNK_MISMATCH")
+        }
         if (!encryptedFile.exists() || !encryptedFile.isFile) {
             throw IOException("VAULT_BLOB_MISSING")
         }

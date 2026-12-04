@@ -1,8 +1,8 @@
 package com.example.feature.security
 
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import com.example.feature.common.VaultWindowSecurity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -81,7 +81,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.common.PersianFormatter
 import com.example.domain.model.BiometricAvailability
 import com.example.domain.model.VaultStatus
+import com.example.feature.common.VaultFeedbackBanner
+import com.example.feature.common.VaultSurfaceCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.VaultShapes
 
 @Composable
 fun SecurityCoreScreen(
@@ -115,8 +118,8 @@ fun SecurityCoreScreen(
 
                 AnimatedVisibility(visible = uiState.errorMessage != null) {
                     uiState.errorMessage?.let { msg ->
-                        FeedbackBanner(
-                            text = PersianFormatter.toPersianDigits(msg),
+                        VaultFeedbackBanner(
+                            message = msg,
                             isError = true
                         )
                     }
@@ -124,8 +127,8 @@ fun SecurityCoreScreen(
 
                 AnimatedVisibility(visible = uiState.statusMessage != null) {
                     uiState.statusMessage?.let { msg ->
-                        FeedbackBanner(
-                            text = PersianFormatter.toPersianDigits(msg),
+                        VaultFeedbackBanner(
+                            message = msg,
                             isError = false
                         )
                     }
@@ -139,7 +142,7 @@ fun SecurityCoreScreen(
                                 val clipboard =
                                     context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 clipboard.setPrimaryClip(
-                                    ClipData.newPlainText("Vaultora Recovery Key", recoveryKey)
+                                    VaultWindowSecurity.createSensitiveClipData("Vaultora Recovery Key", recoveryKey)
                                 )
                             },
                             onDismiss = { viewModel.dismissRecoveryKeyBanner() }
@@ -208,10 +211,9 @@ private fun VaultoraHeaderCard(
             MaterialTheme.colorScheme.surface
         )
     )
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    VaultSurfaceCard(
+        emphasized = true,
+        contentPadding = 0.dp
     ) {
         Column(
             modifier = Modifier
@@ -327,40 +329,7 @@ private fun FeedbackBanner(
     text: String,
     isError: Boolean
 ) {
-    val containerColor = if (isError) {
-        MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
-    } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-    }
-    val contentColor = if (isError) {
-        MaterialTheme.colorScheme.error
-    } else {
-        MaterialTheme.colorScheme.primary
-    }
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, contentColor.copy(alpha = 0.4f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = if (isError) Icons.Outlined.WarningAmber else Icons.Filled.CheckCircle,
-                contentDescription = null,
-                tint = contentColor
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
+    VaultFeedbackBanner(message = text, isError = isError)
 }
 
 @Composable

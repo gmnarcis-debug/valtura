@@ -16,7 +16,8 @@ enum class VaultItemType(val code: Int, val labelFa: String) {
     LINK(7, "لینک"),
     PERSONAL_INFO(8, "اطلاعات شخصی"),
     SECRET(9, "اطلاعات محرمانه"),
-    PASSWORD_ACCOUNT(10, "رمز عبور");
+    PASSWORD_ACCOUNT(10, "رمز عبور"),
+    AUDIO(11, "صوت");
 
     companion object {
         fun fromCode(code: Int): VaultItemType =
@@ -118,7 +119,9 @@ enum class VaultMediaCategory(val labelFa: String) {
     ALL_AND_TEXT("همه و متنی"),
     IMAGES("گالری تصاویر"),
     VIDEOS("ویدئوها"),
-    DOCUMENTS("اسناد")
+    AUDIO("صوت"),
+    DOCUMENTS("اسناد"),
+    OTHERS("سایر فایل‌ها")
 }
 
 enum class VaultSortOrder(val labelFa: String) {
@@ -145,6 +148,7 @@ object VaultMediaMetadataKeys {
     const val PAGE_COUNT = "page_count"
     const val FILE_EXTENSION = "file_extension"
     const val HAS_THUMBNAIL = "has_thumbnail"
+    const val AUDIO_ARTIST = "audio_artist"
 }
 
 data class VaultImportProgress(

@@ -214,16 +214,25 @@ class ChunkedStreamCipher(
 
                 while (true) {
                     currentCoroutineContext().ensureActive()
-                    val frameLength = try {
-                        dataIn.readInt()
-                    } catch (_: EOFException) {
+                    val firstByte = dataIn.read()
+                    if (firstByte == -1) {
                         break
                     }
-
                     if (sawFinalChunk) {
-                        // Trailing data after final chunk indicates tampering/append attack
+                        // Trailing data (even 1..3 bytes) after final chunk indicates tampering/append attack
                         return SecurityResult.Error(SecurityError.AuthenticationFailed)
                     }
+                    val b1 = dataIn.read()
+                    val b2 = dataIn.read()
+                    val b3 = dataIn.read()
+                    if (b1 == -1 || b2 == -1 || b3 == -1) {
+                        return SecurityResult.Error(SecurityError.CorruptedPayload)
+                    }
+                    val frameLength =
+                        ((firstByte and 0xFF) shl 24) or
+                            ((b1 and 0xFF) shl 16) or
+                            ((b2 and 0xFF) shl 8) or
+                            (b3 and 0xFF)
                     if (frameLength < VaultCryptoEngine.NONCE_SIZE_BYTES + VaultCryptoEngine.TAG_SIZE_BYTES ||
                         frameLength > maxEncryptedFrameSize
                     ) {
@@ -265,9 +274,12 @@ class ChunkedStreamCipher(
                         }
                     }
 
-                    output.write(plaintext)
-                    totalPlaintextBytes += plaintext.size
-                    ByteArrayUtils.wipe(plaintext)
+                    try {
+                        output.write(plaintext)
+                        totalPlaintextBytes += plaintext.size
+                    } finally {
+                        ByteArrayUtils.wipe(plaintext)
+                    }
                     chunkIndex++
                 }
 

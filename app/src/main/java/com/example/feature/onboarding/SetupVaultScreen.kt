@@ -1,11 +1,11 @@
 package com.example.feature.onboarding
 
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,15 +32,13 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,9 +53,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDirection
@@ -69,7 +69,12 @@ import com.example.core.keymanagement.VaultRecoveryKeyManager
 import com.example.feature.common.PasswordStrengthIndicator
 import com.example.feature.common.SecurePasswordTextField
 import com.example.feature.common.VaultFeedbackBanner
+import com.example.feature.common.VaultSectionHeader
+import com.example.feature.common.VaultStepIndicator
+import com.example.feature.common.VaultSurfaceCard
+import com.example.feature.common.VaultWindowSecurity
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.VaultTheme
 
 @Composable
 fun SetupVaultScreen(
@@ -172,23 +177,28 @@ private fun SetupTopHeader(
         SetupStep.SHOW_RECOVERY_KEY -> 2
         SetupStep.CONFIRM_RECOVERY_KEY -> 3
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("setup_back_button")
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "بازگشت",
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("setup_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "بازگشت",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -196,19 +206,16 @@ private fun SetupTopHeader(
                     style = MaterialTheme.typography.headlineSmall
                 )
                 Text(
-                    text = PersianFormatter.toPersianDigits("مرحله $stepIndex از ۳"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                    text = PersianFormatter.toPersianDigits("گام $stepIndex از ۳ برای پیکربندی امنیت"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
-        LinearProgressIndicator(
-            progress = { stepIndex / 3f },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant
+        VaultStepIndicator(
+            currentStep = stepIndex,
+            totalSteps = 3,
+            stepLabels = listOf("تعیین رمز", "کلید بازیابی", "تایید کلید")
         )
     }
 }
@@ -223,81 +230,66 @@ private fun CreatePasswordStepContent(
     var confirmPassword by remember { mutableStateOf("") }
     val strength = remember(password) { evaluateStrength(password) }
 
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-    ) {
-        Column(
+    VaultSurfaceCard(emphasized = true) {
+        VaultSectionHeader(
+            title = "تعیین رمز اصلی گاوصندوق",
+            subtitle = "مشتق‌سازی سخت‌افزاری کلید با Argon2id",
+            icon = Icons.Filled.Lock
+        )
+
+        Text(
+            text = "این رمز مبنای محافظت از کلید مادر ۲۵۶ بیتی شماست و از کاراکترهای فارسی و یونیکد پشتیبانی می‌کند. به دلیل ساختار کاملاً آفلاین، هیچ سروری قادر به بازیابی رمز شما نخواهد بود.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        SecurePasswordTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = "رمز اصلی (حداقل ۸ کاراکتر)",
+            testTag = "setup_password_input",
+            enabled = !isProcessing
+        )
+
+        if (password.isNotEmpty()) {
+            PasswordStrengthIndicator(evaluation = strength)
+        }
+
+        SecurePasswordTextField(
+            value = confirmPassword,
+            onValueChange = { confirmPassword = it },
+            label = "تکرار رمز اصلی",
+            testTag = "setup_confirm_password_input",
+            enabled = !isProcessing,
+            isError = confirmPassword.isNotEmpty() && confirmPassword != password
+        )
+
+        Button(
+            onClick = {
+                val p = password.toCharArray()
+                val c = confirmPassword.toCharArray()
+                password = ""
+                confirmPassword = ""
+                onSubmit(p, c)
+            },
+            enabled = !isProcessing && strength.isAcceptable && confirmPassword.isNotEmpty(),
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .height(54.dp)
+                .minimumInteractiveComponentSize()
+                .testTag("setup_create_password_button")
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    text = "تعیین رمز اصلی گاوصندوق",
-                    style = MaterialTheme.typography.titleMedium
+            if (isProcessing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
                 )
-            }
-
-            Text(
-                text = "این رمز برای تولید کلید محافظ با Argon2id استفاده می‌شود و پشتیبانی از کاراکترهای فارسی و یونیکد دارد. به دلیل آفلاین بودن کامل برنامه، در صورت فراموشی، هیچ سروری قادر به بازیابی رمز شما نیست.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            SecurePasswordTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = "رمز اصلی (حداقل ۸ کاراکتر)",
-                testTag = "setup_password_input",
-                enabled = !isProcessing
-            )
-
-            if (password.isNotEmpty()) {
-                PasswordStrengthIndicator(evaluation = strength)
-            }
-
-            SecurePasswordTextField(
-                value = confirmPassword,
-                onValueChange = { confirmPassword = it },
-                label = "تکرار رمز اصلی",
-                testTag = "setup_confirm_password_input",
-                enabled = !isProcessing
-            )
-
-            Button(
-                onClick = {
-                    val p = password.toCharArray()
-                    val c = confirmPassword.toCharArray()
-                    password = ""
-                    confirmPassword = ""
-                    onSubmit(p, c)
-                },
-                enabled = !isProcessing && strength.isAcceptable && confirmPassword.isNotEmpty(),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .minimumInteractiveComponentSize()
-                    .testTag("setup_create_password_button")
-            ) {
-                if (isProcessing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("در حال ساخت کلید مادر ۲۵۶ بیتی...")
-                } else {
-                    Text("تولید کلید مادر و ادامه")
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("در حال ساخت کلید مادر ۲۵۶ بیتی...")
+            } else {
+                Text("تولید کلید مادر و ادامه", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -311,150 +303,146 @@ private fun ShowRecoveryKeyStepContent(
     val context = LocalContext.current
     var copiedFeedback by remember { mutableStateOf(false) }
 
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+    VaultSurfaceCard(emphasized = true) {
+        VaultSectionHeader(
+            title = "کلید بازیابی اضطراری شما",
+            subtitle = "دارای ۱۴ بخش ۴ کاراکتری مستقل از رمز اصلی",
+            icon = Icons.Filled.Key,
+            iconTint = VaultTheme.extra.gold
+        )
+
+        VaultFeedbackBanner(
+            message = "هشدار مهم: این کلید فقط همین یک‌بار نمایش داده می‌شود و در پایگاه‌داده ذخیره نمی‌گردد. آن را روی کاغذ یادداشت یا در مکان امن نگهداری کنید.",
+            isError = true
+        )
+
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, VaultTheme.extra.gold.copy(alpha = 0.45f))
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(Icons.Filled.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
-                    text = "کلید بازیابی اضطراری شما",
-                    style = MaterialTheme.typography.titleMedium
+                    text = recoveryKey,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                        .testTag("setup_recovery_key_text")
                 )
             }
+        }
 
-            VaultFeedbackBanner(
-                message = "هشدار مهم: این کلید فقط همین یک‌بار نمایش داده می‌شود و در پایگاه‌داده ذخیره نمی‌گردد. آن را روی کاغذ یادداشت یا در مکان امن نگهداری کنید.",
-                isError = true
+        val segments = remember(recoveryKey) {
+            VaultRecoveryKeyManager.extractSegments(recoveryKey)
+        }
+        if (segments.isNotEmpty()) {
+            Text(
+                text = PersianFormatter.toPersianDigits(
+                    "شماره بخش‌ها (۱ تا ${segments.size}) — پیشوند VLT1 جزو بخش‌ها نیست:"
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.background,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        text = recoveryKey,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                            .testTag("setup_recovery_key_text")
-                    )
-                }
-            }
-
-            val segments = remember(recoveryKey) {
-                VaultRecoveryKeyManager.extractSegments(recoveryKey)
-            }
-            if (segments.isNotEmpty()) {
-                Text(
-                    text = PersianFormatter.toPersianDigits(
-                        "شماره بخش‌ها (۱ تا ${segments.size}) — پیشوند VLT1 جزو بخش‌ها نیست:"
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    segments.chunked(2).forEachIndexed { rowIndex, pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            pair.forEachIndexed { colIndex, segmentText ->
-                                val zeroBasedIdx = rowIndex * 2 + colIndex
-                                val humanIndex = PersianFormatter.toPersianDigits(zeroBasedIdx + 1)
-                                Surface(
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                segments.chunked(2).forEachIndexed { rowIndex, pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEachIndexed { colIndex, segmentText ->
+                            val zeroBasedIdx = rowIndex * 2 + colIndex
+                            val humanIndex = PersianFormatter.toPersianDigits(zeroBasedIdx + 1)
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("setup_recovery_segment_${zeroBasedIdx + 1}"),
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant
+                                )
+                            ) {
+                                Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("setup_recovery_segment_${zeroBasedIdx + 1}"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.background,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)
-                                    )
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
+                                    Box(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
                                             text = "بخش $humanIndex",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
-                                        CompositionLocalProvider(
-                                            LocalLayoutDirection provides LayoutDirection.Ltr
-                                        ) {
-                                            Text(
-                                                text = segmentText,
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
+                                    }
+                                    CompositionLocalProvider(
+                                        LocalLayoutDirection provides LayoutDirection.Ltr
+                                    ) {
+                                        Text(
+                                            text = segmentText,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
                                     }
                                 }
                             }
-                            if (pair.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
             }
+        }
 
-            OutlinedButton(
-                onClick = {
-                    val clipboard =
-                        context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(
-                        ClipData.newPlainText("Vaultora Recovery Key", recoveryKey)
-                    )
-                    copiedFeedback = true
-                },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .testTag("setup_copy_recovery_key_button")
-            ) {
-                Icon(
-                    imageVector = if (copiedFeedback) Icons.Filled.CheckCircle else Icons.Filled.ContentCopy,
-                    contentDescription = null
+        OutlinedButton(
+            onClick = {
+                val clipboard =
+                    context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(
+                    VaultWindowSecurity.createSensitiveClipData("Vaultora Recovery Key", recoveryKey)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(if (copiedFeedback) "در حافظه موقت کپی شد" else "کپی کلید بازیابی")
-            }
+                copiedFeedback = true
+            },
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .minimumInteractiveComponentSize()
+                .testTag("setup_copy_recovery_key_button")
+        ) {
+            Icon(
+                imageVector = if (copiedFeedback) Icons.Filled.CheckCircle else Icons.Filled.ContentCopy,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(if (copiedFeedback) "در حافظه موقت کپی شد" else "کپی کلید بازیابی")
+        }
 
-            Button(
-                onClick = onNext,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .minimumInteractiveComponentSize()
-                    .testTag("setup_proceed_confirm_button")
-            ) {
-                Text("یادداشت کردم — مرحله تایید")
-            }
+        Button(
+            onClick = onNext,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .minimumInteractiveComponentSize()
+                .testTag("setup_proceed_confirm_button")
+        ) {
+            Text("یادداشت کردم — مرحله تایید", style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -468,106 +456,95 @@ private fun ConfirmRecoveryKeyStepContent(
 ) {
     val answers = remember(challengeIndices) { mutableStateMapOf<Int, String>() }
 
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-    ) {
-        Column(
+    VaultSurfaceCard(emphasized = true) {
+        VaultSectionHeader(
+            title = "تایید نگهداری کلید بازیابی",
+            subtitle = "راستی‌آزمایی دو بخش تصادفی قبل از نهایی‌سازی",
+            icon = Icons.Filled.VerifiedUser
+        )
+
+        Text(
+            text = "برای اطمینان از اینکه کلید بازیابی را درست یادداشت کرده‌اید، دو بخش مشخص‌شده زیر را (از بخش‌های شماره‌گذاری‌شده ۱ تا ۱۴، بدون VLT1) وارد کنید:",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        challengeIndices.forEach { idx ->
+            val humanNumber = PersianFormatter.toPersianDigits(idx + 1)
+            OutlinedTextField(
+                value = answers[idx].orEmpty(),
+                onValueChange = { input ->
+                    answers[idx] = VaultRecoveryKeyManager.normalizeSegmentInput(input)
+                        .take(VaultRecoveryKeyManager.EXPECTED_SEGMENT_LENGTH)
+                },
+                label = { Text("بخش شماره $humanNumber از ۱۴ (۴ کاراکتر)") },
+                textStyle = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    textDirection = TextDirection.Ltr
+                ),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii,
+                    capitalization = KeyboardCapitalization.Characters,
+                    autoCorrectEnabled = false
+                ),
+                singleLine = true,
+                enabled = !isProcessing,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("confirm_segment_input_$idx")
+            )
+        }
+
+        val allFilled = challengeIndices.isNotEmpty() &&
+            challengeIndices.all {
+                VaultRecoveryKeyManager.normalizeSegmentInput(answers[it].orEmpty()).length ==
+                    VaultRecoveryKeyManager.EXPECTED_SEGMENT_LENGTH
+            }
+
+        Button(
+            onClick = {
+                val normalizedAnswers = answers.mapValues { (_, v) ->
+                    VaultRecoveryKeyManager.normalizeSegmentInput(v)
+                }
+                onConfirm(normalizedAnswers)
+            },
+            enabled = !isProcessing && allFilled,
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .height(54.dp)
+                .minimumInteractiveComponentSize()
+                .testTag("setup_confirm_complete_button")
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    text = "تایید نگهداری کلید بازیابی",
-                    style = MaterialTheme.typography.titleMedium
+            if (isProcessing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
                 )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("در حال تایید رمزنگاری و نهایی‌سازی...")
+            } else {
+                Text("تایید نهایی و ورود به گاوصندوق", style = MaterialTheme.typography.labelLarge)
             }
+        }
 
-            Text(
-                text = "برای اطمینان از اینکه کلید بازیابی را درست یادداشت کرده‌اید، دو بخش مشخص‌شده زیر را (از بخش‌های شماره‌گذاری‌شده ۱ تا ۱۴، بدون VLT1) وارد کنید:",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            challengeIndices.forEach { idx ->
-                val humanNumber = PersianFormatter.toPersianDigits(idx + 1)
-                OutlinedTextField(
-                    value = answers[idx].orEmpty(),
-                    onValueChange = { input ->
-                        answers[idx] = VaultRecoveryKeyManager.normalizeSegmentInput(input)
-                            .take(VaultRecoveryKeyManager.EXPECTED_SEGMENT_LENGTH)
-                    },
-                    label = { Text("بخش شماره $humanNumber از ۱۴ (۴ کاراکتر)") },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        textDirection = TextDirection.Ltr
-                    ),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Ascii,
-                        capitalization = KeyboardCapitalization.Characters,
-                        autoCorrectEnabled = false
-                    ),
-                    singleLine = true,
-                    enabled = !isProcessing,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("confirm_segment_input_$idx")
-                )
-            }
-
-            val allFilled = challengeIndices.isNotEmpty() &&
-                challengeIndices.all {
-                    VaultRecoveryKeyManager.normalizeSegmentInput(answers[it].orEmpty()).length ==
-                        VaultRecoveryKeyManager.EXPECTED_SEGMENT_LENGTH
-                }
-
-            Button(
-                onClick = {
-                    val normalizedAnswers = answers.mapValues { (_, v) ->
-                        VaultRecoveryKeyManager.normalizeSegmentInput(v)
-                    }
-                    onConfirm(normalizedAnswers)
-                },
-                enabled = !isProcessing && allFilled,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .minimumInteractiveComponentSize()
-                    .testTag("setup_confirm_complete_button")
-            ) {
-                if (isProcessing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("در حال تایید رمزنگاری و نهایی‌سازی...")
-                } else {
-                    Text("تایید نهایی و ورود به گاوصندوق")
-                }
-            }
-
-            OutlinedButton(
-                onClick = onBackToKey,
-                enabled = !isProcessing,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .testTag("setup_back_to_recovery_button")
-            ) {
-                Text("بازگشت و مشاهده مجدد کلید بازیابی")
-            }
+        OutlinedButton(
+            onClick = onBackToKey,
+            enabled = !isProcessing,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .minimumInteractiveComponentSize()
+                .testTag("setup_back_to_recovery_button")
+        ) {
+            Text("بازگشت و مشاهده مجدد کلید بازیابی")
         }
     }
 }

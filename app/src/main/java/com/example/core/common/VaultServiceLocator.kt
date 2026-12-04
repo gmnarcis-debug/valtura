@@ -89,6 +89,12 @@ object VaultServiceLocator {
 
     private fun ensurePanicMediaCleanerRegistered() {
         if (panicMediaCleanerRegistered.compareAndSet(false, true)) {
+            sessionManager.registerOnLockCleaner {
+                thumbnailMemoryCache.wipeAll()
+                (storageRepositoryInstance as? VaultStorageRepositoryImpl)?.invalidateAllMediaLeases()
+                mediaManagerInstance?.cleanupAllTransientCaches(includeShare = false)
+                fileStoreInstance?.cleanupCacheAndStaleTempFiles(includeShareCache = false)
+            }
             panicLock.registerSensitiveStateCleaner {
                 thumbnailMemoryCache.wipeAll()
                 (storageRepositoryInstance as? VaultStorageRepositoryImpl)?.invalidateAllMediaLeases()
